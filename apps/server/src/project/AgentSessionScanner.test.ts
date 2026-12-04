@@ -1673,7 +1673,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
 
   describe("recentThreads", () => {
     it.effect(
-      "imports the scanned OpenCode snapshot and discovers WAL-only history on rescan",
+      "imports the scanned OpenCode snapshot and picks up WAL-only history before import",
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path;
@@ -1731,17 +1731,6 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             expect(modernScan.candidates).toMatchObject([
               { path: workspace, sources: ["opencode"] },
             ]);
-            db.prepare(
-              "INSERT INTO session_message VALUES ('second', 'session', 'assistant', 2, ?, ?, '{}')",
-            ).run(now, now);
-            db.exec(
-              `INSERT INTO session_part VALUES ('second', 'session', 0, 'text', '{"text":"Second"}')`,
-            );
-            expect(NodeFS.statSync(databasePath)).toMatchObject({
-              size: mainBefore.size,
-              mtimeMs: mainBefore.mtimeMs,
-            });
-
             const [first] = Array.from(
               yield* scanner.recentThreads(workspace).pipe(Stream.runCollect),
             );
@@ -1753,7 +1742,17 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
               throw new Error("Expected a scanned OpenCode session.");
             const completed = decodeImportSource(first.source);
 
-            yield* scanner.scan;
+            db.prepare(
+              "INSERT INTO session_message VALUES ('second', 'session', 'assistant', 2, ?, ?, '{}')",
+            ).run(now, now);
+            db.exec(
+              `INSERT INTO session_part VALUES ('second', 'session', 0, 'text', '{"text":"Second"}')`,
+            );
+            expect(NodeFS.statSync(databasePath)).toMatchObject({
+              size: mainBefore.size,
+              mtimeMs: mainBefore.mtimeMs,
+            });
+
             const [updated] = Array.from(
               yield* scanner.recentThreads(workspace, [completed]).pipe(Stream.runCollect),
             );

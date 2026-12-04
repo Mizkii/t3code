@@ -1036,6 +1036,31 @@ export const make = Effect.gen(function* () {
   const statOption = (target: string) =>
     fileSystem.stat(target).pipe(Effect.asSome, Effect.orElseSucceed(Option.none));
 
+  // OpenCode keeps new messages in -wal until SQLite checkpoints, which can leave the main file
+  // untouched. Compare both files before importing a snapshot read earlier in the same scan.
+  const openCodeDatabaseFingerprint = Effect.fnUntraced(function* (databasePath: string) {
+    const parts: Array<string> = [];
+    for (const suffix of ["", "-wal"]) {
+      const stats = yield* statOption(`${databasePath}${suffix}`);
+      parts.push(
+        Option.match(stats, {
+          onNone: () => "missing",
+          onSome: (info) =>
+            [
+              info.type,
+              String(info.size),
+              Option.match(info.mtime, {
+                onNone: () => "none",
+                onSome: (date) => String(date.getTime()),
+              }),
+              Option.match(info.ino, { onNone: () => "none", onSome: String }),
+            ].join(":"),
+        }),
+      );
+    }
+    return parts.join("|");
+  });
+
   const transcriptChunkReader = Effect.fn("AgentSessionScanner.transcriptChunkReader")(function* (
     file: FileSystem.File,
     filePath: string,
@@ -1869,6 +1894,7 @@ export const make = Effect.gen(function* () {
         return { transcripts: [], truncated: false, operationsUsed: 1 };
       }
       const identity = transcriptIdentity(databasePath, stats.value);
+      const fingerprint = yield* openCodeDatabaseFingerprint(databasePath);
       let readFailed = false;
       const { sessions, truncated } = yield* readOpenCodeSnapshot(databasePath).pipe(
         Effect.provideService(Path.Path, path),
@@ -1895,7 +1921,13 @@ export const make = Effect.gen(function* () {
             ]
           : [];
       });
-      return { transcripts, truncated, operationsUsed: 1, failed: readFailed };
+      return {
+        transcripts,
+        truncated,
+        operationsUsed: 1,
+        failed: readFailed,
+        openCodeFingerprints: [{ path: databasePath, fingerprint }],
+      };
     },
   );
 
@@ -1988,6 +2020,7 @@ export const make = Effect.gen(function* () {
     let truncated = false;
     let metadataTruncated = false;
     let openCodeReadFailed = false;
+    const openCodeFingerprints = new Map<string, string>();
 
     for (const source of ["claudeAgent", "codex", "pi", "opencode"] as const) {
       const instances: Array<{
@@ -2102,6 +2135,7 @@ export const make = Effect.gen(function* () {
         readonly truncated: boolean;
         readonly operationsUsed: number;
         readonly failed?: boolean;
+        readonly openCodeFingerprints?: ReadonlyArray<{ path: string; fingerprint: string }>;
       }> = [];
       for (const [index, home] of homes.entries()) {
         const operationBudget = shares[index] ?? 0;
@@ -2138,6 +2172,9 @@ export const make = Effect.gen(function* () {
       for (const result of discovered) {
         truncated ||= result.truncated;
         if (result.failed) openCodeReadFailed = true;
+        for (const entry of result.openCodeFingerprints ?? []) {
+          openCodeFingerprints.set(entry.path, entry.fingerprint);
+        }
         transcriptCandidates.push(...result.transcripts);
       }
 
@@ -2171,6 +2208,7 @@ export const make = Effect.gen(function* () {
       truncated: truncated || metadataTruncated,
       metadataTruncated,
       openCodeReadFailed,
+      openCodeFingerprints,
     };
   });
 
@@ -2299,11 +2337,21 @@ export const make = Effect.gen(function* () {
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const cutoffMs = nowMs - RECENT_THREAD_WINDOW_MS;
 
+    // OpenCode can write only to -wal between a scan and its import; re-read before using the
+    // cached snapshot so the imported thread sees the messages the user just made.
+    const openCodeChanged = yield* Effect.gen(function* () {
+      if (cachedCandidates === null) return false;
+      for (const [databasePath, fingerprint] of cachedCandidates.openCodeFingerprints) {
+        if ((yield* openCodeDatabaseFingerprint(databasePath)) !== fingerprint) return true;
+      }
+      return false;
+    });
     // Imports recorded since a budget-truncated collection can free budget for transcripts it cut off.
     if (
       cachedCandidates === null ||
       cachedCandidates.metadataTruncated ||
-      cachedCandidates.openCodeReadFailed
+      cachedCandidates.openCodeReadFailed ||
+      openCodeChanged
     ) {
       cachedCandidates = yield* collectCandidates();
     }
