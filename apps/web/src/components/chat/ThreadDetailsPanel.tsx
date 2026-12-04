@@ -19,6 +19,7 @@ import ProjectScriptsControl, { type ProjectScriptActionResult } from "../Projec
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
+import { ChildAgentRoutingControl } from "./ChildAgentRoutingControl";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
@@ -191,6 +192,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           environment: density === "full" && visible.environment,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
+          childAgents: density !== "essential" && visible.childAgents,
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests still need somewhere to show.
           pullRequests: !(offersGit && folderIsRepo) && visible.branch,
@@ -244,6 +246,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 onDeleteScript={props.onDeleteProjectScript}
               />
             ) : null,
+          childAgents: show.childAgents ? (
+            <ChildAgentRoutingControl environmentId={props.environmentId} />
+          ) : null,
           branch:
             show.branch || show.pullRequests ? (
               <>

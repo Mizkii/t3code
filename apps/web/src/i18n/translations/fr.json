@@ -22540,5 +22540,31 @@
         "other": [["count"], " autres attendent hors de ce filtre."]
       }
     ]
-  ]
+  ],
+  "3e976b9e3ce9435a": "Configure child agents",
+  "05140d14f89009c5": "Child agent routing",
+  "45fd87c7530881cb": "Code generation & edits",
+  "c718147590ba3b0b": "Codebase & docs exploration",
+  "1b9504241e2b4ed6": "PR audit & bug detection",
+  "2a1f5ddf33fa98cc": "Architecture & UI specs",
+  "c96a83a37d3a4c2f": "Unit & integration suites",
+  "9a54c36f87e2997f": "General-purpose sub-tasks",
+  "f69f8b5e0f9157dc": [["active"], " / ", ["total"], " active"],
+  "0edcac882e34c024": ["Enable the ", ["role"], " role"],
+  "66f2bf7965b0aab6": [["role"], " provider"],
+  "c885be2cfad387d1": "Select a provider",
+  "9b5aaf076dc5f160": [["role"], " model"],
+  "c5ebd0a41855c058": "Select a model",
+  "bc5d0670ade822af": [["role"], " reasoning"],
+  "6ed044f90f629c82": "T3 Child Agent Routing",
+  "4997db0d056cb91a": "canRunChildTask: true",
+  "a1470a92513c2e87": "canRunChildTask: false",
+  "18f6959caf1f986b": "Reset Defaults",
+  "cfb910cdae25a31c": "Choose the provider, model and reasoning each kind of delegated work uses. A role without a choice inherits the thread that delegates.",
+  "4d7a5a74c8b4edd8": "You can view these settings, but only someone who can change this environment's settings can edit them.",
+  "d5a4980dae88aa8f": "No available provider can run child tasks. Connect, sign in, or enable one first.",
+  "882899ce03a4baa3": "Role",
+  "88c5d20552c9f113": "Reasoning",
+  "e7d84e5ce275457d": "Changes save automatically.",
+  "298ff7a5cf4e2568": "Unavailable"
 }

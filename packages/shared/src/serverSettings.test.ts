@@ -576,6 +576,34 @@ describe("serverSettings helpers", () => {
     });
   });
 
+  it("replaces child agent routing maps so a removed role inherits again", () => {
+    const codexId = ProviderInstanceId.make("codex");
+    const routed = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      agentRoleRoutings: {
+        review: {
+          enabled: true,
+          modelSelection: {
+            instanceId: codexId,
+            model: "gpt-6.2-sol",
+            options: [{ id: "reasoningEffort", value: "high" }],
+          },
+        },
+      },
+    });
+
+    expect(routed.agentRoleRoutings.review).toEqual({
+      enabled: true,
+      modelSelection: {
+        instanceId: codexId,
+        model: "gpt-6.2-sol",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+    });
+    expect(applyServerSettingsPatch(routed, { agentRoleRoutings: {} }).agentRoleRoutings).toEqual(
+      {},
+    );
+  });
+
   it("keeps a project's providerInstances override when a patch entry omits the key", () => {
     const instanceId = ProviderInstanceId.make("codex_work");
     const projectId = ProjectId.make("project-a");

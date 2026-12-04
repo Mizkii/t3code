@@ -11,6 +11,10 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 > Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
+## Route work by role
+
+Open **Configure child agents** in the thread details panel to give each `delegate_task` role its own provider, model, and reasoning level. The roles are implementation, research, review, design, test, and general. A role with no choice inherits the thread's model; an explicit model request still wins. Changes apply to every thread on the environment.
+
 ## Follow and manage subagents
 
 - **Inspect**: Click a subagent card in the conversation or open **Agents** in the thread to view its timeline.

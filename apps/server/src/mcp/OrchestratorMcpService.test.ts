@@ -3415,6 +3415,136 @@ describe("OrchestratorMcpService provider resolution", () => {
     }),
   );
 
+  it.effect("routes a delegated role to its configured provider and model", () =>
+    Effect.gen(function* () {
+      const altInstanceId = ProviderInstanceId.make("codex-alt");
+      const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        runId: parentRunId,
+        parentNodeId,
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId: altInstanceId,
+        providerThreadId: null,
+        childThreadId,
+        nativeTaskRef: null,
+        prompt: "Review the change.",
+        title: null,
+        model: "gpt-5.4-mini",
+        status: "running",
+        result: null,
+        startedAt: null,
+        completedAt: null,
+      };
+      let delegated = false;
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          getThreadRecords: (threadId) =>
+            Effect.succeed(
+              threadId === parentThreadId
+                ? parentProjection(delegated ? [task] : [])
+                : childProjection,
+            ),
+          isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+          assertProviderInstanceEnabled: () => Effect.void,
+          dispatch: (command) =>
+            Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  delegated = true;
+                }),
+              ),
+              Effect.as({
+                sequence: 1,
+                storedEvents: [
+                  {
+                    sequence: 1,
+                    commandId: null,
+                    event: { type: "subagent.updated", payload: task },
+                  },
+                ],
+              } as never),
+            ),
+        }),
+        providerRegistryLayer([
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5.4",
+          }),
+          providerSnapshot({
+            instanceId: altInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5.4-mini",
+          }),
+        ]),
+        adapterRegistryLayer([codexInstanceId, altInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        ServerSettings.layerTest({
+          agentRoleRoutings: {
+            review: {
+              enabled: true,
+              modelSelection: {
+                instanceId: altInstanceId,
+                model: "gpt-5.4-mini",
+                options: [{ id: "reasoningEffort", value: "high" }],
+              },
+            },
+            test: {
+              enabled: false,
+              modelSelection: { instanceId: altInstanceId, model: "gpt-5.4-mini" },
+            },
+          },
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const routed = yield* service.delegateTask(scope, {
+          task: "Review the change.",
+          role: "review",
+          mode: "async",
+          clientRequestId: "delegate-role-routing",
+        });
+        assert.equal(routed.status, "running");
+        const explicit = yield* service.delegateTask(scope, {
+          task: "Review the change.",
+          role: "review",
+          target: { providerInstanceId: codexInstanceId, model: "gpt-5.4" },
+          mode: "async",
+          clientRequestId: "delegate-role-explicit-target",
+        });
+        assert.equal(explicit.status, "running");
+
+        const commands = yield* Ref.get(dispatched);
+        const routedRequest = commands[0] as {
+          modelSelection: { instanceId: string; model: string; options?: unknown };
+        };
+        assert.deepEqual(routedRequest.modelSelection, {
+          instanceId: altInstanceId,
+          model: "gpt-5.4-mini",
+          options: [{ id: "reasoningEffort", value: "high" }],
+        });
+        const explicitRequest = commands[1] as {
+          modelSelection: { instanceId: string; model: string };
+        };
+        assert.deepEqual(explicitRequest.modelSelection, {
+          instanceId: codexInstanceId,
+          model: "gpt-5.4",
+        });
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
   it.effect.each(["async", "wait"] as const)(
     "prepares a delegated child whose %s caller goes away after its run commits",
     (mode) =>

@@ -69,6 +69,7 @@ import {
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+import { resolveAgentRoleModelSelection } from "@t3tools/shared/agentRoleRouting";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -3096,9 +3097,37 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const roleSettingsResult =
+        input.role === undefined ? undefined : yield* Effect.result(serverSettings.getSettings);
+      if (roleSettingsResult?._tag === "Failure" && !isRetryOfAcceptedDelegation) {
+        return yield* failure(
+          "orchestration_error",
+          `Unable to read child agent routing: ${errorMessage(roleSettingsResult.failure)}`,
+        );
+      }
+      const roleSelection =
+        roleSettingsResult?._tag === "Success"
+          ? resolveAgentRoleModelSelection({
+              routings: roleSettingsResult.success.agentRoleRoutings,
+              role: input.role,
+              explicitProviderInstanceId: input.target?.providerInstanceId,
+              explicitDriverKind: input.target?.driverKind,
+              explicitModel: input.target?.model,
+              explicitOptions: input.target?.options,
+            })
+          : undefined;
+      const targetInput =
+        roleSelection === undefined
+          ? input.target
+          : {
+              ...input.target,
+              providerInstanceId: roleSelection.instanceId,
+              model: roleSelection.model,
+              ...(roleSelection.options === undefined ? {} : { options: roleSelection.options }),
+            };
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: targetInput,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
