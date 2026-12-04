@@ -1702,7 +1702,7 @@ export const layerWsRpc = (
         if (snapshot.nativeSessions?.canList !== true) {
           return yield* new AcpRegistryOperationError({
             reason: "session_list_unsupported",
-            message: "The ACP agent does not advertise session listing.",
+            message: "The provider does not advertise session listing.",
           });
         }
         const listed = yield* manager.listSessions({
@@ -1762,7 +1762,7 @@ export const layerWsRpc = (
             if (snapshot.nativeSessions?.canDelete !== true) {
               return yield* new AcpRegistryOperationError({
                 reason: "session_delete_unsupported",
-                message: "The ACP agent does not advertise session deletion.",
+                message: "The provider does not advertise session deletion.",
               });
             }
             const idInput = {
@@ -3371,7 +3371,7 @@ export const layerWsRpc = (
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-        [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
+        [WS_METHODS.agentSessionsScan]: (input) => agentSessionScanner.scanForClient(input),
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:
