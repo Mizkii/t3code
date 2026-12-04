@@ -11,9 +11,14 @@ T3 Code detects your installed version automatically. OpenCode 1.x has **Limited
 
 ## Local or external server
 
-- **Managed local server** (default): Leave **Server URL** empty. Uses your configured password, `OPENCODE_SERVER_PASSWORD`, or a generated password.
+- **Shared background service** (default): Leave **Server URL** empty and keep **Share background service** on. T3 Code uses the same OpenCode background service as the CLI and TUI, so sessions and live updates stay in sync. T3 Code starts the service when needed and leaves it running.
+- **Private server**: Turn off **Share background service** to let T3 Code run a private `opencode serve` process. Sessions are still stored in the same OpenCode database, but live events from another OpenCode process are not shared.
 - **External server**: Set **Server URL** and password in provider settings (does not forward local `OPENCODE_SERVER_PASSWORD`).
 - **Updating a local service**: When **Server URL** points to a local OpenCode background service (using its exact host/port—`127.0.0.1` for `0.0.0.0`, `[::1]` for `[::]`, not `localhost`), T3 Code upgrades the CLI and restarts the service (interrupting active turns; configure service env vars with `opencode service set env <name> <value>`). Other external servers must be restarted manually.
+
+## Native sessions
+
+Expand the OpenCode provider card, choose a project, and select **List sessions** to import an existing OpenCode session as a T3 thread. Imported threads keep the native OpenCode session ID, so continuing in T3 Code writes to the same session the OpenCode CLI/TUI sees. With the shared background service, turns started in either client appear in both.
 
 ## Compaction, approvals, and catalog refresh
 

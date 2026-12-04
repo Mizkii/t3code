@@ -30,11 +30,20 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Server URL",
-        description: "Leave blank to let T3 Code spawn the server when needed.",
+        description: "Leave blank to use OpenCode's background service.",
         providerSettingsForm: {
           placeholder: "http://127.0.0.1:4096",
           clearWhenEmpty: "omit",
         },
+      }),
+    ),
+    backgroundService: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({
+        title: "Share background service",
+        description:
+          "Uses OpenCode's background service so the CLI, TUI, and T3 Code share sessions and live updates. Turn off to run a private server.",
+        providerSettingsForm: { control: "switch" },
       }),
     ),
     serverPassword: SettingsSecretValue.pipe(
@@ -56,7 +65,7 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "serverUrl", "serverPassword"],
+    order: ["binaryPath", "serverUrl", "serverPassword", "backgroundService"],
   },
 );
 export type OpenCodeSettings = typeof OpenCodeSettings.Type;

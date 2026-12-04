@@ -1702,7 +1702,7 @@ export const layerWsRpc = (
         if (snapshot.nativeSessions?.canList !== true) {
           return yield* new AcpRegistryOperationError({
             reason: "session_list_unsupported",
-            message: "The ACP agent does not advertise session listing.",
+            message: "The provider does not advertise session listing.",
           });
         }
         const listed = yield* manager.listSessions({
@@ -1762,7 +1762,7 @@ export const layerWsRpc = (
             if (snapshot.nativeSessions?.canDelete !== true) {
               return yield* new AcpRegistryOperationError({
                 reason: "session_delete_unsupported",
-                message: "The ACP agent does not advertise session deletion.",
+                message: "The provider does not advertise session deletion.",
               });
             }
             const idInput = {

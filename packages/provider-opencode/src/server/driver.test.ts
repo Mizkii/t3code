@@ -96,7 +96,7 @@ const create = (config: Partial<OpenCodeSettings>, http: HttpClient.HttpClient, 
     environment: [],
     enabled,
     usageAccess: Effect.succeed(true),
-    config: { ...OpenCodeDriver.defaultConfig(), ...config },
+    config: { ...OpenCodeDriver.defaultConfig(), backgroundService: false, ...config },
   }).pipe(Effect.provideService(HttpClient.HttpClient, http));
 
 const noHttp = HttpClient.make(() => Effect.die("A local binary must not be probed over HTTP"));
@@ -328,6 +328,7 @@ it.live("discovers models through a home-relative OpenCode wrapper", () =>
       enabled: true,
       config: {
         ...OpenCodeDriver.defaultConfig(),
+        backgroundService: false,
         binaryPath: windows ? "~/opencode.cmd" : "~/opencode",
       },
     }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
@@ -1358,7 +1359,7 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
           },
         ],
         enabled: scenario.enabled,
-        config: OpenCodeDriver.defaultConfig(),
+        config: { ...OpenCodeDriver.defaultConfig(), backgroundService: false },
       }).pipe(
         Effect.provide(
           TestProviderHost.layer({
@@ -1492,7 +1493,7 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
           { name: "OPENCODE_API_KEY", sensitive: true, value: "" },
         ],
         enabled: true,
-        config: OpenCodeDriver.defaultConfig(),
+        config: { ...OpenCodeDriver.defaultConfig(), backgroundService: false },
       }).pipe(
         Effect.provide(TestProviderHost.layer()),
         Effect.provideService(HttpClient.HttpClient, server),
@@ -1713,7 +1714,7 @@ it.layer(layerUpdate)("OpenCodeDriver updates", (it) => {
           displayName: undefined,
           environment: [],
           enabled: true,
-          config: { ...OpenCodeDriver.defaultConfig(), binaryPath },
+          config: { ...OpenCodeDriver.defaultConfig(), backgroundService: false, binaryPath },
         }).pipe(Effect.provideService(HttpClient.HttpClient, noHttp));
 
         versionOutput.current = undefined;

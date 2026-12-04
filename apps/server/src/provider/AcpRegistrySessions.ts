@@ -55,7 +55,7 @@ export class AcpRegistrySessions extends Context.Service<
       readonly sessionId: string;
     }) => Effect.Effect<ThreadId | null, AcpRegistryOperationError>;
     /**
-     * Binds a native ACP session to a T3 thread and copies its history in. Importing a
+     * Binds a native session to a T3 thread and copies its history in. Importing a
      * session whose thread still lacks its history repairs that thread instead.
      */
     readonly importSession: (
@@ -96,7 +96,7 @@ const make = Effect.gen(function* () {
         (cause) =>
           new AcpRegistryOperationError({
             reason: "session_import_failed",
-            message: "Could not inspect ACP session ownership.",
+            message: "Could not inspect session ownership.",
             cause,
           }),
       ),
@@ -138,7 +138,7 @@ const make = Effect.gen(function* () {
     if (instance.acpSessionManagement === undefined) {
       return yield* new AcpRegistryOperationError({
         reason: "session_list_unsupported",
-        message: `Provider instance ${instanceId} does not expose ACP session management.`,
+        message: `Provider instance ${instanceId} does not expose session management.`,
       });
     }
     return { instance, manager: instance.acpSessionManagement };
@@ -156,7 +156,7 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new AcpRegistryOperationError({
         reason: "session_resume_unsupported",
-        message: "The ACP agent cannot load or resume native sessions.",
+        message: "The agent cannot load or resume native sessions.",
       });
     }
     const sessionKey = {
@@ -171,7 +171,7 @@ const make = Effect.gen(function* () {
         (cause) =>
           new AcpRegistryOperationError({
             reason: "session_import_failed",
-            message: "Could not inspect the imported ACP session mapping.",
+            message: "Could not inspect the imported session mapping.",
             cause,
           }),
       ),
@@ -190,7 +190,7 @@ const make = Effect.gen(function* () {
           (cause) =>
             new AcpRegistryOperationError({
               reason: "session_import_failed",
-              message: "Could not import the ACP session history.",
+              message: "Could not import the session history.",
               threadId,
               cause,
             }),
@@ -212,7 +212,7 @@ const make = Effect.gen(function* () {
         threadLaunch.launch({
           commandId,
           projectId: input.projectId,
-          title: input.title ?? "Imported ACP session",
+          title: input.title ?? "Imported session",
           modelSelection: { instanceId: input.instanceId, model },
           runtimeMode: "approval-required",
           interactionMode: "default",
@@ -240,7 +240,7 @@ const make = Effect.gen(function* () {
           (cause) =>
             new AcpRegistryOperationError({
               reason: "session_import_failed",
-              message: "Could not inspect the imported ACP session after launch failed.",
+              message: "Could not inspect the imported session after launch failed.",
               cause,
             }),
         ),
@@ -248,7 +248,7 @@ const make = Effect.gen(function* () {
       if (racedOwner !== null) return { threadId: racedOwner, imported: false } as const;
       return yield* new AcpRegistryOperationError({
         reason: "session_import_failed",
-        message: "Could not create a T3 thread for the ACP session.",
+        message: "Could not create a T3 thread for the session.",
         cause: launched.failure,
       });
     }
@@ -261,7 +261,7 @@ const make = Effect.gen(function* () {
           (cause) =>
             new AcpRegistryOperationError({
               reason: "session_import_failed",
-              message: "Could not import the ACP session history.",
+              message: "Could not import the session history.",
               threadId: launchedThreadId,
               cause,
             }),

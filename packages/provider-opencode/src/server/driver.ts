@@ -1,9 +1,12 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
+  AcpRegistryOperationError,
   ProviderDriverKind,
   settingsSecretLiteral,
+  type AcpRegistryListSessionsResult,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { AbsolutePath, Session } from "@opencode/client/effect";
 import { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
@@ -32,6 +35,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as OpenCodeAdapterV2 from "./adapter.ts";
 import * as OpenCode2AdapterV2 from "./v2/adapter.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -69,7 +73,7 @@ import {
 import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 import * as OpenCode2Client from "./v2/OpenCode2Client.ts";
 import * as OpenCode2Server from "./v2/OpenCode2Server.ts";
-import { replaceOutdatedService } from "./v2/OpenCode2Service.ts";
+import { replaceOutdatedLocalService, replaceOutdatedService } from "./v2/OpenCode2Service.ts";
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
@@ -145,6 +149,86 @@ export const openCodeUpdateFor = (generation: ProbedOpenCode["generation"]) =>
     // mise's `opencode` follows releases into 2.x, so it would upgrade 1.x across that line.
     mise: { tool: "opencode", upgrade: generation === "v2" },
   });
+
+const OPENCODE_NATIVE_SESSIONS = {
+  canList: true,
+  canLoad: true,
+  canResume: true,
+  canDelete: true,
+} as const;
+
+const SESSION_CURSOR_MAX_LENGTH = 2_048;
+
+type OpenCode1SessionRow = {
+  readonly id: string;
+  readonly directory: string;
+  readonly parentID?: string | null;
+  readonly title?: string;
+  readonly time: { readonly updated: number };
+};
+
+function sessionCursor(next: string | undefined) {
+  if (next === undefined) {
+    return { nextCursor: null } satisfies Pick<AcpRegistryListSessionsResult, "nextCursor">;
+  }
+  return next.length <= SESSION_CURSOR_MAX_LENGTH
+    ? ({ nextCursor: next } satisfies Pick<AcpRegistryListSessionsResult, "nextCursor">)
+    : ({
+        nextCursor: null,
+        longNextCursor: next,
+      } satisfies Pick<AcpRegistryListSessionsResult, "nextCursor" | "longNextCursor">);
+}
+
+function openCode2Sessions(page: {
+  readonly data: ReadonlyArray<Session.Info>;
+  readonly cursor: { readonly next?: string | undefined };
+}): AcpRegistryListSessionsResult {
+  return {
+    sessions: page.data.flatMap((session) =>
+      session.parentID === undefined
+        ? [
+            {
+              sessionId: session.id,
+              cwd: session.location.directory,
+              additionalDirectories: [],
+              title: session.title ?? null,
+              updatedAt: DateTime.formatIso(session.time.updated),
+              importedThreadId: null,
+            },
+          ]
+        : [],
+    ),
+    ...sessionCursor(page.cursor.next),
+    canLoad: true,
+    canResume: true,
+    canDelete: true,
+  };
+}
+
+function openCode1Sessions(
+  sessions: ReadonlyArray<OpenCode1SessionRow>,
+): AcpRegistryListSessionsResult {
+  return {
+    sessions: sessions.flatMap((session) =>
+      session.parentID === undefined || session.parentID === null
+        ? [
+            {
+              sessionId: session.id,
+              cwd: session.directory,
+              additionalDirectories: [],
+              title: session.title?.trim() ? session.title : null,
+              updatedAt: DateTime.formatIso(DateTime.makeUnsafe(session.time.updated)),
+              importedThreadId: null,
+            },
+          ]
+        : [],
+    ),
+    nextCursor: null,
+    canLoad: true,
+    canResume: true,
+    canDelete: true,
+  };
+}
 
 type OpenCodeRuntimeProbe = Effect.Success<
   ReturnType<typeof makeOpenCodeRuntimeProbe<OpenCodeRuntime.OpenCodeRuntimeError>>
@@ -306,6 +390,31 @@ export const OpenCodeDriver: ProviderDriver<
       // The instance registry has already read a referenced password from its secret provider.
       serverPassword: settingsSecretLiteral(config.serverPassword),
     } satisfies OpenCodeSettings;
+    const serviceFile = effectiveConfig.backgroundService
+      ? pathService.join(
+          processEnv.XDG_STATE_HOME?.trim() ||
+            pathService.join(
+              processEnv.HOME?.trim() ||
+                processEnv.USERPROFILE?.trim() ||
+                (yield* HostProcess.HomeDirectory),
+              ".local",
+              "state",
+            ),
+          "opencode",
+          "service.json",
+        )
+      : undefined;
+    const serviceLaunch = effectiveConfig.backgroundService
+      ? yield* resolveSpawnCommand(effectiveConfig.binaryPath, ["serve", "--service"], {
+          env: processEnv,
+          extendEnv: true,
+          bypassNpmShim: true,
+        }).pipe(Effect.option)
+      : Option.none();
+    const serviceCommand = Option.match(serviceLaunch, {
+      onNone: () => undefined,
+      onSome: (launch) => (launch.shell ? undefined : [launch.command, ...launch.args]),
+    });
     const probeRuntime = (probeEnv: NodeJS.ProcessEnv) =>
       probeOpenCodeRuntime(effectiveConfig, probeEnv).pipe(
         Effect.provideService(HttpClient.HttpClient, httpClient),
@@ -394,6 +503,9 @@ export const OpenCodeDriver: ProviderDriver<
       serverPassword: effectiveConfig.serverPassword,
       directory: host.paths.cwd,
       environment: processEnv,
+      backgroundService: effectiveConfig.backgroundService,
+      ...(serviceFile === undefined ? {} : { serviceFile }),
+      ...(serviceCommand === undefined ? {} : { serviceCommand }),
     }).pipe(
       Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
       Effect.provideService(
@@ -563,6 +675,129 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     );
 
+    const withOpenCode1Client = <A, E, R>(
+      use: (
+        client: ReturnType<typeof openCodeRuntime.createOpenCodeSdkClient>,
+      ) => Effect.Effect<A, E, R>,
+    ) => {
+      const serverUrl = effectiveConfig.serverUrl.trim();
+      if (serverUrl.length > 0) {
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const server = yield* openCodeRuntime.connectToOpenCodeServer({
+              binaryPath: effectiveConfig.binaryPath,
+              directory: host.paths.cwd,
+              serverUrl,
+              ...(effectiveConfig.serverPassword
+                ? { serverPassword: effectiveConfig.serverPassword }
+                : {}),
+              environment: processEnv,
+            });
+            return yield* use(
+              openCodeRuntime.createOpenCodeSdkClient({
+                baseUrl: server.url,
+                directory: host.paths.cwd,
+                ...(effectiveConfig.serverPassword
+                  ? { serverPassword: effectiveConfig.serverPassword }
+                  : {}),
+              }),
+            );
+          }),
+        );
+      }
+      return serverOwner.withServer((server) =>
+        use(
+          openCodeRuntime.createOpenCodeSdkClient({
+            baseUrl: server.url,
+            directory: host.paths.cwd,
+            ...(server.serverPassword === undefined
+              ? {}
+              : { serverPassword: server.serverPassword }),
+          }),
+        ),
+      );
+    };
+
+    const sessionManagement: NonNullable<ProviderInstance["acpSessionManagement"]> = {
+      listSessions: (input) => {
+        const error = (cause: unknown) =>
+          new AcpRegistryOperationError({
+            reason: "session_list_unsupported",
+            message: "OpenCode could not list sessions.",
+            cause,
+          });
+        return byOpenCodeRuntime(resolveRuntime, {
+          v1: withOpenCode1Client((client) =>
+            OpenCodeRuntime.runOpenCodeSdk("session.list", () =>
+              client.session.list({ directory: pathService.resolve(input.cwd) }),
+            ).pipe(Effect.map((result) => openCode1Sessions(result.data ?? []))),
+          ).pipe(Effect.mapError(error)),
+          v2: openCode2Server
+            .withConnection(({ client }) =>
+              client.session
+                .list({
+                  directory: AbsolutePath.make(pathService.resolve(input.cwd)),
+                  limit: 50,
+                  ...(input.cursor === undefined ? {} : { cursor: input.cursor as never }),
+                })
+                .pipe(Effect.map((page) => openCode2Sessions(page))),
+            )
+            .pipe(Effect.mapError(error)),
+        });
+      },
+      deleteSession: (input) => {
+        const error = (cause: unknown) =>
+          new AcpRegistryOperationError({
+            reason: "session_delete_failed",
+            message: "OpenCode could not delete the session.",
+            cause,
+          });
+        return byOpenCodeRuntime(resolveRuntime, {
+          v1: withOpenCode1Client((client) =>
+            OpenCodeRuntime.runOpenCodeSdk("session.delete", () =>
+              client.session.delete({
+                sessionID: input.sessionId,
+                directory: pathService.resolve(input.cwd),
+              }),
+            ).pipe(Effect.asVoid),
+          ).pipe(Effect.mapError(error)),
+          v2: openCode2Server
+            .withConnection(({ client }) =>
+              client.session.remove({ sessionID: Session.ID.make(input.sessionId) }),
+            )
+            .pipe(Effect.asVoid, Effect.mapError(error)),
+        });
+      },
+      logout: () =>
+        Effect.fail(
+          new AcpRegistryOperationError({
+            reason: "logout_unsupported",
+            message: "OpenCode manages sign-in outside T3 Code.",
+          }),
+        ),
+      listProviders: () =>
+        Effect.fail(
+          new AcpRegistryOperationError({
+            reason: "providers_unsupported",
+            message: "OpenCode manages providers in its own configuration.",
+          }),
+        ),
+      setProvider: () =>
+        Effect.fail(
+          new AcpRegistryOperationError({
+            reason: "providers_unsupported",
+            message: "OpenCode manages providers in its own configuration.",
+          }),
+        ),
+      disableProvider: () =>
+        Effect.fail(
+          new AcpRegistryOperationError({
+            reason: "providers_unsupported",
+            message: "OpenCode manages providers in its own configuration.",
+          }),
+        ),
+    };
+
     // Reads OpenCode's auth.json and credential table for the Go key.
     const legacyUsageLimits = withUsageAccess(
       usageAccess,
@@ -636,6 +871,9 @@ export const OpenCodeDriver: ProviderDriver<
     ).pipe(
       Effect.map(({ provider, usageLimits, installedVersion }) => ({
         ...provider,
+        ...(provider.enabled && provider.installed
+          ? { nativeSessions: OPENCODE_NATIVE_SESSIONS }
+          : {}),
         usageLimits,
         ...(installedVersion === undefined ? {} : { installedVersion }),
       })),
@@ -720,13 +958,23 @@ export const OpenCodeDriver: ProviderDriver<
           );
 
     const serverUrl = effectiveConfig.serverUrl.trim();
-    const afterUpdate =
+    const serviceReplacement =
       serverUrl.length > 0
         ? replaceOutdatedService({
             binaryPath: effectiveConfig.binaryPath,
             serverUrl,
             environment: processEnv,
-          }).pipe(
+          })
+        : effectiveConfig.backgroundService
+          ? replaceOutdatedLocalService({
+              binaryPath: effectiveConfig.binaryPath,
+              environment: processEnv,
+            })
+          : undefined;
+    const afterUpdate =
+      serviceReplacement === undefined
+        ? Effect.void
+        : serviceReplacement.pipe(
             Effect.ensuring(openCode2Server.forget),
             Effect.mapError(
               (cause) =>
@@ -741,8 +989,7 @@ export const OpenCodeDriver: ProviderDriver<
             Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
             Effect.provideService(FileSystem.FileSystem, fileSystem),
             Effect.provideService(Path.Path, pathService),
-          )
-        : Effect.void;
+          );
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<OpenCodeSettings>>({
@@ -759,7 +1006,15 @@ export const OpenCodeDriver: ProviderDriver<
         snapshot.status !== "ready" &&
         snapshot.auth.status === "unknown",
       initialSnapshot: (settings) =>
-        makePendingOpenCodeProvider(settings.provider).pipe(Effect.map(stampIdentity)),
+        makePendingOpenCodeProvider(settings.provider).pipe(
+          Effect.map(stampIdentity),
+          Effect.map((provider) => ({
+            ...provider,
+            ...(provider.enabled && provider.installed
+              ? { nativeSessions: OPENCODE_NATIVE_SESSIONS }
+              : {}),
+          })),
+        ),
       checkProvider,
       checkUsageLimits,
       recoverUsageOnInterval: true,
@@ -947,6 +1202,7 @@ export const OpenCodeDriver: ProviderDriver<
       afterUpdate,
       orchestrationAdapter,
       textGeneration,
+      acpSessionManagement: sessionManagement,
     } satisfies ProviderInstance;
   }),
 };

@@ -1,9 +1,11 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 // One OpenCode 2 process serves all directories; share it across instance threads.
 import type { OpenCodeClient } from "@opencode/client/effect";
+import { Service } from "@opencode/client/effect/service";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as P from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
@@ -118,20 +120,29 @@ export const verifyServer = (client: OpenCodeClient, environment?: NodeJS.Proces
     Effect.map((info) => info.version),
   );
 
+type ConnectionAuth = { readonly username: string; readonly password: string };
+
 export const make = Effect.fn("OpenCode2Server.make")(function* (input: {
   readonly binaryPath: string;
   readonly serverUrl: string;
   readonly serverPassword: string;
   readonly directory: string;
   readonly environment: NodeJS.ProcessEnv;
+  readonly backgroundService?: boolean;
+  readonly serviceFile?: string;
+  readonly serviceCommand?: ReadonlyArray<string>;
 }) {
   const opencode = yield* OpenCode2Client.OpenCode2Client;
+  const fileSystem = yield* FileSystem.FileSystem;
   const connectTo = Effect.fn("OpenCode2Server.connectTo")(function* (
     url: string,
-    password: Redacted.Redacted,
+    auth: ConnectionAuth | undefined,
     external: boolean,
   ) {
-    const api = yield* opencode.connect({ baseUrl: url, password });
+    const api = yield* opencode.connect({
+      baseUrl: url,
+      ...(auth === undefined ? {} : { username: auth.username, password: auth.password }),
+    });
     const version = yield* verifyServer(api.client, input.environment);
     return { ...api, url, version, external } satisfies OpenCode2Connection;
   });
@@ -149,9 +160,11 @@ export const make = Effect.fn("OpenCode2Server.make")(function* (input: {
 
   const serverUrl = input.serverUrl.trim();
   if (serverUrl.length > 0) {
-    const connect = connectTo(serverUrl, Redacted.make(input.serverPassword), true).pipe(
-      Effect.tap(remember),
-    );
+    const connect = connectTo(
+      serverUrl,
+      { username: "opencode", password: input.serverPassword },
+      true,
+    ).pipe(Effect.tap(remember));
     return OpenCode2Server.of({
       withConnection: Effect.fn("OpenCode2Server.withConnection")(function (use) {
         return Effect.suspend(() => (latest === undefined ? connect : Effect.succeed(latest))).pipe(
@@ -165,12 +178,70 @@ export const make = Effect.fn("OpenCode2Server.make")(function* (input: {
     });
   }
 
+  // The CLI's background service is the official multi-client server. Sharing it keeps sessions
+  // and event streams live between T3 Code and an OpenCode TUI, instead of running two servers
+  // against one database.
+  const serviceFile = input.serviceFile;
+  if (input.backgroundService !== false && serviceFile !== undefined) {
+    const serviceEnvironment = Object.fromEntries(
+      Object.entries(input.environment).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined,
+      ),
+    );
+    const ensureService = Effect.gen(function* () {
+      const endpoint = yield* Service.ensure({
+        file: serviceFile,
+        ...(input.serviceCommand === undefined ? {} : { command: input.serviceCommand }),
+        env: serviceEnvironment,
+      }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+      const auth =
+        endpoint.auth === undefined
+          ? undefined
+          : { username: endpoint.auth.username, password: endpoint.auth.password };
+      return yield* connectTo(endpoint.url, auth, false).pipe(Effect.tap(remember));
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning(
+          "Could not use the OpenCode background service; starting a private server.",
+          { cause },
+        ).pipe(Effect.as(undefined)),
+      ),
+    );
+    const service = yield* ensureService;
+    if (service !== undefined) {
+      const connection = Effect.suspend(() =>
+        latest === undefined ? ensureService : Effect.succeed(latest),
+      ).pipe(
+        Effect.filterOrFail(
+          (current): current is OpenCode2Connection => current !== undefined,
+          () =>
+            new OpenCodeRuntime.OpenCodeRuntimeError({
+              operation: "server.info",
+              detail: "The OpenCode background service is unavailable.",
+            }),
+        ),
+      );
+      return OpenCode2Server.of({
+        withConnection: Effect.fn("OpenCode2Server.withConnection")(function (use) {
+          return connection.pipe(Effect.flatMap(use));
+        }),
+        forget: Effect.sync(() => {
+          latest = undefined;
+        }),
+        connections,
+      });
+    }
+  }
+
   const password = yield* generatePassword;
   const owner = yield* OpenCodeServerOwner.make({
     binaryPath: input.binaryPath,
     directory: input.directory,
     environment: serverEnvironment(input.environment, password),
-    verify: (url) => connectTo(url, password, false).pipe(Effect.flatMap(remember)),
+    verify: (url) =>
+      connectTo(url, { username: "opencode", password: Redacted.value(password) }, false).pipe(
+        Effect.flatMap(remember),
+      ),
   });
   return OpenCode2Server.of({
     withConnection: Effect.fn("OpenCode2Server.withConnection")(function (use) {

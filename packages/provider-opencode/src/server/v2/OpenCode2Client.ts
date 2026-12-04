@@ -124,7 +124,8 @@ export class OpenCode2Client extends Context.Service<
   {
     readonly connect: (input: {
       readonly baseUrl: string;
-      readonly password: string | Redacted.Redacted;
+      readonly username?: string;
+      readonly password?: string | Redacted.Redacted;
     }) => Effect.Effect<OpenCode2Api>;
   }
 >()("@t3tools/provider-opencode/server/v2/OpenCode2Client") {}
@@ -199,9 +200,9 @@ const readEvents = HttpClient.HttpClient.pipe(
 );
 
 // OpenCode requires UTF-8 Basic credentials; HttpClientRequest.basicAuth uses Latin-1.
-const basicAuthorization = (password: string | Redacted.Redacted) => {
+const basicAuthorization = (username: string, password: string | Redacted.Redacted) => {
   const plain = Redacted.isRedacted(password) ? Redacted.value(password) : password;
-  return `Basic ${Buffer.from(`${OPENCODE_USERNAME}:${plain}`, "utf8").toString("base64")}`;
+  return `Basic ${Buffer.from(`${username}:${plain}`, "utf8").toString("base64")}`;
 };
 
 const MESSAGE_LIST_URL = /\/api\/session\/[^/?#]+\/message(?:[?#]|$)/;
@@ -279,11 +280,17 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const paths = yield* Path.Path.pipe(Effect.provide(Path.layer));
   return OpenCode2Client.of({
-    connect: Effect.fn("OpenCode2Client.connect")(function ({ baseUrl, password }) {
-      const authenticated = HttpClient.mapRequest(
-        httpClient,
-        HttpClientRequest.setHeader("Authorization", basicAuthorization(password)),
-      );
+    connect: Effect.fn("OpenCode2Client.connect")(function ({ baseUrl, username, password }) {
+      const authenticated =
+        password === undefined
+          ? httpClient
+          : HttpClient.mapRequest(
+              httpClient,
+              HttpClientRequest.setHeader(
+                "Authorization",
+                basicAuthorization(username ?? OPENCODE_USERNAME, password),
+              ),
+            );
       return OpenCode.make({ baseUrl }).pipe(
         Effect.provideService(HttpClient.HttpClient, fillCompactionRecents(authenticated)),
         Effect.map((client) => ({

@@ -35,6 +35,22 @@ function isRegisteredService(registeredUrl: string, serverUrl: string): boolean 
   );
 }
 
+/** Replaces the background service T3 Code shares with the CLI when the installed CLI updated. */
+export const replaceOutdatedLocalService = Effect.fn(
+  "OpenCode2Service.replaceOutdatedLocalService",
+)(function* (input: { readonly binaryPath: string; readonly environment: NodeJS.ProcessEnv }) {
+  const path = yield* Path.Path;
+  const home = input.environment.HOME ?? (yield* HostProcess.HomeDirectory);
+  const file = path.join(
+    input.environment.XDG_STATE_HOME ?? path.join(home, ".local", "state"),
+    "opencode",
+    "service.json",
+  );
+  const service = yield* Service.discover({ file });
+  if (service === undefined) return;
+  yield* replaceOutdatedService({ ...input, serverUrl: service.url });
+});
+
 /**
  * Replaces the way the TUI's restart does, which hands persistent terminals to the new process.
  * `opencode service restart` shuts them down instead.

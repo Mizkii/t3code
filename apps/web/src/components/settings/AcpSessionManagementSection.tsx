@@ -56,7 +56,7 @@ function reportFailure(title: string, result: AtomCommandResult<unknown, unknown
     description:
       error instanceof Error
         ? (thrownErrorMessage(error, m) ?? error.message)
-        : m(msg("The ACP operation failed.")),
+        : m(msg("The operation failed.")),
   });
 }
 
@@ -232,7 +232,7 @@ function InstanceSessionManagement(
       setNextCursor(result.value.nextCursor ?? result.value.longNextCursor ?? null);
       return;
     }
-    reportFailure(gt`Could not list ACP sessions`, result);
+    reportFailure(gt`Could not list sessions`, result);
   };
 
   const recordOwnership = (sessionId: string, ownership: SessionOwnership) => {
@@ -272,7 +272,7 @@ function InstanceSessionManagement(
       });
       toastManager.add({
         type: "success",
-        title: result.value.imported ? gt`ACP session imported` : gt`ACP session already imported`,
+        title: result.value.imported ? gt`session imported` : gt`session already imported`,
       });
       return;
     }
@@ -285,7 +285,7 @@ function InstanceSessionManagement(
         nativeHistoryPending: true,
       });
     }
-    reportFailure(gt`Could not import ACP session`, result);
+    reportFailure(gt`Could not import session`, result);
   };
 
   const deleteNativeSession = async (session: AcpRegistrySession) => {
@@ -293,7 +293,7 @@ function InstanceSessionManagement(
     if (projectId === null || deletingSessionId !== null || session.importedThreadId !== null)
       return;
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt`Permanently delete native ACP session "${{ session: session.title ?? session.sessionId }}"?`,
+      gt`Permanently delete native session "${{ session: session.title ?? session.sessionId }}"?`,
       { variant: "destructive" },
     );
     if (
@@ -316,7 +316,7 @@ function InstanceSessionManagement(
       );
       return;
     }
-    reportFailure(gt`Could not delete ACP session`, result);
+    reportFailure(gt`Could not delete session`, result);
   };
 
   const loadProviders = async (resetProviderId?: string) => {
@@ -347,7 +347,7 @@ function InstanceSessionManagement(
       );
       return;
     }
-    reportFailure(gt`Could not list ACP providers`, result);
+    reportFailure(gt`Could not list providers`, result);
   };
 
   const saveProvider = async (provider: AcpRegistryConfigurableProvider) => {
@@ -389,7 +389,7 @@ function InstanceSessionManagement(
       await loadProviders(provider.providerId);
       return;
     }
-    reportFailure(gt`Could not configure ACP provider`, result);
+    reportFailure(gt`Could not configure provider`, result);
   };
 
   const disableConfiguredProvider = async (provider: AcpRegistryConfigurableProvider) => {
@@ -397,7 +397,7 @@ function InstanceSessionManagement(
     if (projectId === null || savingProviderId !== null || loadingProviders || provider.required)
       return;
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt`Disable ACP provider "${{ provider: provider.providerId }}"?`,
+      gt`Disable provider "${{ provider: provider.providerId }}"?`,
       { variant: "destructive" },
     );
     if (
@@ -417,7 +417,7 @@ function InstanceSessionManagement(
       await loadProviders(provider.providerId);
       return;
     }
-    reportFailure(gt`Could not disable ACP provider`, result);
+    reportFailure(gt`Could not disable provider`, result);
   };
 
   const logoutProvider = async () => {
@@ -433,7 +433,7 @@ function InstanceSessionManagement(
       setNextCursor(null);
       return;
     }
-    reportFailure(gt`Could not log out of ACP agent`, result);
+    reportFailure(gt`Could not log out of agent`, result);
   };
 
   return (
@@ -469,11 +469,7 @@ function InstanceSessionManagement(
                     props.onProjectChange(value as ProjectId);
                   }}
                 >
-                  <SelectTrigger
-                    aria-label={gt`Project for ACP sessions`}
-                    className="w-40"
-                    size="sm"
-                  >
+                  <SelectTrigger aria-label={gt`Project for sessions`} className="w-40" size="sm">
                     <SelectValue>
                       {props.projects.find((project) => project.id === projectId)?.title}
                     </SelectValue>
@@ -612,11 +608,7 @@ function InstanceSessionManagement(
                 props.onProjectChange(value as ProjectId);
               }}
             >
-              <SelectTrigger
-                aria-label={gt`Project for ACP providers`}
-                className="min-w-48"
-                size="xs"
-              >
+              <SelectTrigger aria-label={gt`Project for providers`} className="min-w-48" size="xs">
                 <SelectValue>
                   {props.projects.find((project) => project.id === projectId)?.title}
                 </SelectValue>
@@ -653,7 +645,7 @@ function InstanceSessionManagement(
                         </p>
                         <p className="text-3xs text-muted-foreground">
                           {provider.current === null
-                            ? gt({ context: "ACP provider status" })`Disabled`
+                            ? gt({ context: "provider status" })`Disabled`
                             : gt`Configured`}
                           {provider.required ? ` · ${gt`Required`}` : ""}
                         </p>
