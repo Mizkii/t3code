@@ -384,3 +384,16 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     envMode: "worktree",
   });
 });
+
+it("shows child agent routing only on a started thread, not a draft", async () => {
+  using realFixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  await using realScreen = await render(<Panel fixture={realFixture} />);
+  await expect.element(realScreen.getByText("Configure child agents")).toBeVisible();
+
+  const draftId = DraftId.make("child-agent-settings-draft");
+  using draftFixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo", draftId });
+  await using draftScreen = await render(
+    <Panel fixture={draftFixture} draftId={draftId} draftEnvMode="local" />,
+  );
+  expect(draftScreen.container.textContent).not.toContain("Configure child agents");
+});

@@ -193,7 +193,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           environment: density === "full" && visible.environment,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
-          childAgents: density !== "essential" && visible.childAgents,
+          childAgents: density !== "essential" && !props.draftId && visible.childAgents,
           mcpServers: density !== "essential" && visible.mcpServers,
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests still need somewhere to show.
