@@ -30,6 +30,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import {
   activeChildAgentRoleCount,
   firstRoutableProvider,
+  hasChildAgentSettings,
   providerCanRunChildTask,
   reasoningDescriptorForModel,
   reasoningValueForSelection,
@@ -118,8 +119,8 @@ export function ChildAgentRoutingDialog(props: {
               className="ms-auto"
               size="xs"
               variant="outline"
-              disabled={!canWrite || Object.keys(routings).length === 0}
-              onClick={() => updateSettings({ agentRoleRoutings: {} })}
+              disabled={!canWrite || !hasChildAgentSettings(routings, settings.parallelChildAgents)}
+              onClick={() => updateSettings({ agentRoleRoutings: {}, parallelChildAgents: false })}
             >
               <RotateCcwIcon className="size-3" aria-hidden />
               <T>Reset Defaults</T>

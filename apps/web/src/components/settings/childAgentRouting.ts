@@ -13,6 +13,14 @@ export function activeChildAgentRoleCount(routings: AgentRoleRoutings): number {
   return AGENT_ROLES.reduce((count, role) => count + (routings[role]?.enabled ? 1 : 0), 0);
 }
 
+/** Reset clears the role map and the parallel switch together. */
+export function hasChildAgentSettings(
+  routings: AgentRoleRoutings,
+  parallelChildAgents: boolean,
+): boolean {
+  return Object.keys(routings).length > 0 || parallelChildAgents;
+}
+
 export function providerCanRunChildTask(provider: ServerProvider): boolean {
   return (
     provider.enabled &&

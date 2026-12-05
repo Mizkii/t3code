@@ -1,6 +1,11 @@
 import type { AgentRole, ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
+const parallelChildAgentSection = (implementation: boolean): string =>
+  implementation
+    ? `Parallel work is enabled. Split a large implementation goal into independent workstreams/waves. Give each independent child \`isolation: "worktree"\` so it gets its own checkout and branch; tell it to commit on that branch and report the branch and commit. If \`delegate_task\` rejects \`isolation: "worktree"\`, such as in a plain folder without git, use \`isolation: "shared"\` and serialize overlapping edits instead of failing the wave. Start independent workstreams together, keep their \`taskId\`s, and maintain their dependencies. Do not start a child whose work depends on an unfinished branch or fix; wait for its completion wake, read \`task_status\`, then start the newly unblocked work. Delegate branch integration/merge and the final review as their own \`implementation\`/\`review\` tasks; never merge or edit yourself.`
+    : `Parallel work is enabled. Split a large goal into independent workstreams/waves for the configured roles. Start independent workstreams together, keep their \`taskId\`s, and maintain their dependencies. Do not start a child whose work depends on unfinished results; wait for its completion wake, read \`task_status\`, then start the newly unblocked work.`;
+
 const orchestratorModeSection = (
   delegatedRoles: ReadonlyArray<AgentRole>,
   parallelChildAgents = false,
@@ -9,9 +14,7 @@ const orchestratorModeSection = (
   return `## T3 Code orchestrator mode
 
 Child agents are configured for: ${delegatedRoles.join(", ")}. You are the orchestrator for that work: delegate it through \`delegate_task\` with the matching \`role\`; do not do it yourself.${implementation ? " Do not edit files, run shell commands, or implement fixes; delegate fixes to `implementation` and re-checks to `review`." : ""} Keep your own work to planning, assigning, reading results, and reporting to the user. Use \`delegate_task\`, not native subagents.${
-    parallelChildAgents
-      ? '\n\nParallel work is enabled. Split a large implementation goal into independent workstreams/waves. Give each independent child `isolation: "worktree"` so it gets its own checkout and branch; tell it to commit on that branch and report the branch and commit. Start independent workstreams together, keep their `taskId`s, and maintain their dependencies. Do not start a child whose work depends on an unfinished branch or fix; wait for its completion wake, read `task_status`, then start the newly unblocked work. Delegate branch integration/merge and the final review as their own `implementation`/`review` tasks; never merge or edit yourself.'
-      : ""
+    parallelChildAgents ? `\n\n${parallelChildAgentSection(implementation)}` : ""
   }`;
 };
 

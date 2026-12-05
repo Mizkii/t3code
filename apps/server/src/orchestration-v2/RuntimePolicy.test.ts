@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
   type RuntimeMode,
   type ServerProvider,
+  ServerSettingsError,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -101,9 +102,10 @@ const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
   settingsOverrides: Parameters<typeof ServerSettings.layerTest>[0] = {},
+  settingsLayer?: Layer.Layer<ServerSettings.ServerSettingsService>,
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(ServerSettings.layerTest(settingsOverrides, policy)),
+    Layer.provide(settingsLayer ?? ServerSettings.layerTest(settingsOverrides, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -261,6 +263,52 @@ it.layer(layerWithRouting)("RuntimePolicyV2 with child agents", (it) => {
       });
       assert.notProperty(child, "delegatedRoles");
       assert.notProperty(child, "parallelChildAgents");
+
+      const lineageChild = (lineage: Partial<OrchestrationV2AppThread["lineage"]>) =>
+        policy.resolve({
+          thread: {
+            ...makeThread({ now, worktreePath: null }),
+            lineage: {
+              parentThreadId: ThreadId.make("thread:parent"),
+              relationshipToParent: "fork",
+              rootThreadId: ThreadId.make("thread:parent"),
+              ...lineage,
+            },
+          },
+          modelSelection,
+        });
+      for (const lineage of [{ sideChat: true }, { workflowStep: true }] as const) {
+        const hidden = yield* lineageChild(lineage);
+        assert.notProperty(hidden, "delegatedRoles");
+        assert.notProperty(hidden, "parallelChildAgents");
+      }
+    }),
+  );
+});
+
+const failingSettingsLayer = Layer.mock(ServerSettings.ServerSettingsService)({
+  getSettings: Effect.fail(
+    new ServerSettingsError({ settingsPath: "/settings.json", operation: "read-file" }),
+  ),
+});
+const layerWithFailingSettings = layerWithPolicy(
+  undefined,
+  layerWorkspaceFoldersTest,
+  {},
+  failingSettingsLayer,
+);
+
+it.layer(layerWithFailingSettings)("RuntimePolicyV2 when settings cannot be read", (it) => {
+  it.effect("leaves orchestration off instead of failing the run", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const resolved = yield* policy.resolve({
+        thread: makeThread({ now: yield* DateTime.now, worktreePath: null }),
+        modelSelection,
+      });
+
+      assert.notProperty(resolved, "delegatedRoles");
+      assert.notProperty(resolved, "parallelChildAgents");
     }),
   );
 });
