@@ -35,6 +35,7 @@ describe("thread details items", () => {
       "openIn",
       "scripts",
       "childAgents",
+      "mcpServers",
       "branch",
       "git",
       "repositories",
