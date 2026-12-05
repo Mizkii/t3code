@@ -20,6 +20,7 @@ import {
   RunId,
   type RuntimeRequestId,
   ThreadId,
+  type AgentRole,
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderFailure,
@@ -44,6 +45,7 @@ import { TestClock } from "effect/testing";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -189,6 +191,7 @@ const noOpenRequests: ReadonlyArray<ProviderReplayEntry> = [
 
 const withInstructions = (
   entries: ReadonlyArray<ProviderReplayEntry>,
+  value = "<any>",
 ): ReadonlyArray<ProviderReplayEntry> => {
   const first = entries.findIndex(
     (entry) =>
@@ -222,7 +225,7 @@ const withInstructions = (
         out("session.instructions.entry.put", {
           sessionID: SESSION,
           key: "t3-code",
-          value: "<any>",
+          value,
         }),
         reply("session.instructions.entry.put", null),
         ...entries.slice(at),
@@ -231,8 +234,12 @@ const withInstructions = (
 
 const openCode2ReplayRuntimeWithInstructions = (
   entries: ReadonlyArray<ProviderReplayEntry>,
-  options?: { readonly external?: boolean },
-) => openCode2ReplayRuntime(withInstructions(entries), options);
+  options?: { readonly external?: boolean; readonly instructions?: string },
+) =>
+  openCode2ReplayRuntime(
+    withInstructions(entries, options?.instructions),
+    options?.external === undefined ? undefined : { external: options.external },
+  );
 
 const opening: ReadonlyArray<ProviderReplayEntry> = [
   out("event.subscribe"),
@@ -245,10 +252,14 @@ const directoryModels = (directory: string): ReadonlyArray<ProviderReplayEntry> 
 ];
 
 const bigPickle: ModelSelection = { instanceId, model: "opencode/big-pickle" };
-const policy = (runtimeMode: "full-access" | "approval-required" = "full-access") => ({
+const policy = (
+  runtimeMode: "full-access" | "approval-required" = "full-access",
+  delegatedRoles?: ReadonlyArray<AgentRole>,
+) => ({
   runtimeMode,
   interactionMode: "default" as const,
   cwd: WORK,
+  ...(delegatedRoles === undefined ? {} : { delegatedRoles }),
 });
 
 const providerThread = (now: DateTime.Utc): OrchestrationV2ProviderThread => ({
@@ -273,6 +284,7 @@ const turnInput = (
   thread: OrchestrationV2ProviderThread,
   modelSelection: ModelSelection = bigPickle,
   runtimeMode: "full-access" | "approval-required" = "full-access",
+  delegatedRoles?: ReadonlyArray<AgentRole>,
 ) => ({
   appThread: {
     title: TITLE,
@@ -295,7 +307,7 @@ const turnInput = (
     senderThreadId: undefined,
   },
   modelSelection,
-  runtimePolicy: policy(runtimeMode),
+  runtimePolicy: policy(runtimeMode, delegatedRoles),
 });
 
 const buildPaths = [
@@ -324,6 +336,20 @@ const supervisedRules = [
   { action: "edit", resource: "*", effect: "ask" },
   { action: "external_directory", resource: "*", effect: "ask" },
   ...buildPaths,
+  ...mcpRules,
+];
+const supervisedOrchestratorRules = [
+  ...supervisedRules.slice(0, 4),
+  { action: "task", resource: "*", effect: "deny" },
+  { action: "edit", resource: "*", effect: "deny" },
+  { action: "shell", resource: "*", effect: "deny" },
+  ...mcpRules,
+];
+const fullAccessOrchestratorRules = [
+  { action: "*", resource: "*", effect: "allow" },
+  { action: "task", resource: "*", effect: "deny" },
+  { action: "edit", resource: "*", effect: "deny" },
+  { action: "shell", resource: "*", effect: "deny" },
   ...mcpRules,
 ];
 
@@ -374,6 +400,8 @@ const resumed = (
     readonly resolveExtractedTextPath?: (path: string) => Effect.Effect<string | undefined>;
     readonly fileSystem?: FileSystem.FileSystem;
     readonly onPrompt?: (input: unknown) => void;
+    readonly delegatedRoles?: ReadonlyArray<AgentRole>;
+    readonly instructions?: string;
   },
 ) =>
   Effect.gen(function* () {
@@ -394,17 +422,26 @@ const resumed = (
                   ? [out("job.list", { kind: "shell" }), reply("job.list", { data: [] })]
                   : emptyShellInventory),
               ])),
-        ...withInstructions([
-          ...(options?.supervised === true
-            ? [
-                out("agent.list", "<any>"),
-                reply("agent.list", agentList),
-                out("session.update", { sessionID: SESSION, permissions: supervisedRules }),
-                reply("session.update", null),
-              ]
-            : []),
-          ...entries,
-        ]),
+        ...withInstructions(
+          [
+            ...(options?.supervised === true
+              ? [
+                  out("agent.list", "<any>"),
+                  reply("agent.list", agentList),
+                  out("session.update", {
+                    sessionID: SESSION,
+                    permissions:
+                      options?.delegatedRoles?.includes("implementation") === true
+                        ? supervisedOrchestratorRules
+                        : supervisedRules,
+                  }),
+                  reply("session.update", null),
+                ]
+              : []),
+            ...entries,
+          ],
+          options?.instructions,
+        ),
       ],
       {
         ...(options?.version === undefined ? {} : { version: options.version }),
@@ -439,7 +476,10 @@ const resumed = (
       },
       threadId,
       modelSelection: bigPickle,
-      runtimePolicy: policy(options?.supervised === true ? "approval-required" : "full-access"),
+      runtimePolicy: policy(
+        options?.supervised === true ? "approval-required" : "full-access",
+        options?.delegatedRoles,
+      ),
     });
     return { runtime, thread };
   });
@@ -6014,6 +6054,62 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         yield* Fiber.join(started);
         assert.equal((yield* Fiber.join(terminal))?.status, "completed");
       }
+    }),
+  );
+
+  it.effect("turns a parent with configured child roles into an orchestrator", () =>
+    Effect.gen(function* () {
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("environment:opencode2-adapter"),
+        threadId,
+        providerSessionId: "mcp:opencode2-adapter",
+        providerInstanceId: instanceId,
+        endpoint: "http://127.0.0.1:3773/mcp",
+        authorizationHeader: "Bearer thread-credential",
+        browserToolsAvailable: false,
+      });
+      yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
+      const server = "t3-code-c26f2f1fb6fbbcc2";
+      const delegatedRoles = ["implementation", "review"] as const;
+      const instructions = [
+        buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model }),
+        t3OrchestrationSystemPrompt(true, false, delegatedRoles),
+        'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. Do not mark work you leave running, or PRs.',
+      ].join("\n\n");
+      const { runtime, thread } = yield* resumed(
+        [
+          out("session.update", {
+            sessionID: SESSION,
+            permissions: fullAccessOrchestratorRules,
+          }),
+          reply("session.update", null),
+          out("mcp.add", {
+            server,
+            "location[directory]": WORK,
+            config: {
+              type: "remote",
+              url: "http://127.0.0.1:3773/mcp",
+              headers: { Authorization: "Bearer thread-credential" },
+              oauth: false,
+            },
+          }),
+          reply("mcp.add", null),
+          out("session.prompt", { sessionID: SESSION, id: PROMPT_ID, text: "<any>" }),
+          promptAccepted,
+          event("session.execution.succeeded", { sessionID: SESSION }),
+          out("mcp.remove", { server, "location[directory]": WORK }),
+          reply("mcp.remove", null),
+        ],
+        {
+          delegatedRoles,
+          instructions,
+          version: "2.2.6",
+        },
+      );
+      const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+      yield* runtime.startTurn(turnInput(thread, bigPickle, "full-access", delegatedRoles));
+      assert.equal((yield* Fiber.join(terminal))?.status, "completed");
     }),
   );
 
