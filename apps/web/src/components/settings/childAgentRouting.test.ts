@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import {
   activeChildAgentRoleCount,
+  hasChildAgentSettings,
   providerCanRunChildTask,
   reasoningDescriptorForModel,
   reasoningValueForSelection,
@@ -68,6 +69,27 @@ describe("activeChildAgentRoleCount", () => {
       },
     };
     expect(activeChildAgentRoleCount(routings)).toBe(2);
+  });
+});
+
+describe("hasChildAgentSettings", () => {
+  it("enables reset for either saved roles or the parallel switch", () => {
+    expect(hasChildAgentSettings({}, false)).toBe(false);
+    expect(
+      hasChildAgentSettings(
+        {
+          review: {
+            enabled: false,
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-6.2-sol",
+            },
+          },
+        },
+        false,
+      ),
+    ).toBe(true);
+    expect(hasChildAgentSettings({}, true)).toBe(true);
   });
 });
 

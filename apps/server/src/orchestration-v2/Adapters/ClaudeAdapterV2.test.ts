@@ -1054,6 +1054,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
     readonly deviceToolsAvailable: boolean;
     readonly agentFeedback?: "off" | "on-request" | "auto";
     readonly delegatedRoles?: ReadonlyArray<"implementation" | "review">;
+    readonly parallelChildAgents?: boolean;
   }) =>
     ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: {
@@ -1069,6 +1070,9 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
       deviceToolsAvailable: input.deviceToolsAvailable,
       agentFeedback: input.agentFeedback ?? "off",
       ...(input.delegatedRoles === undefined ? {} : { delegatedRoles: input.delegatedRoles }),
+      ...(input.parallelChildAgents === undefined
+        ? {}
+        : { parallelChildAgents: input.parallelChildAgents }),
       environment: {},
     });
   const append = (input: Parameters<typeof options>[0]) =>
@@ -1090,11 +1094,18 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
       mcp: true,
       deviceToolsAvailable: false,
       delegatedRoles: ["implementation", "review"] as const,
+      parallelChildAgents: true,
     };
     const text = append(input);
     assert.include(text, "## T3 Code orchestrator mode");
     assert.include(text, "Do not edit files");
+    assert.include(text, "Parallel work is enabled.");
+    assert.include(text, '`isolation: "worktree"`');
     assert.notInclude(text, "Subagents: use your native tool");
+    assert.notInclude(
+      append({ ...input, parallelChildAgents: false }),
+      "Parallel work is enabled.",
+    );
     assert.includeMembers(options(input).disallowedTools ?? [], [
       "Task",
       "Edit",

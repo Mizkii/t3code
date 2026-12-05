@@ -1,17 +1,28 @@
 import type { AgentRole, ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
-const orchestratorModeSection = (delegatedRoles: ReadonlyArray<AgentRole>): string => {
+const parallelChildAgentSection = (implementation: boolean): string =>
+  implementation
+    ? `Parallel work is enabled. Split a large implementation goal into independent workstreams/waves. Give each independent child \`isolation: "worktree"\` so it gets its own checkout and branch; tell it to commit on that branch and report the branch and commit. If \`delegate_task\` rejects \`isolation: "worktree"\`, such as in a plain folder without git, use \`isolation: "shared"\` and serialize overlapping edits instead of failing the wave. Start independent workstreams together, keep their \`taskId\`s, and maintain their dependencies. Do not start a child whose work depends on an unfinished branch or fix; wait for its completion wake, read \`task_status\`, then start the newly unblocked work. Delegate branch integration/merge and the final review as their own \`implementation\`/\`review\` tasks; never merge or edit yourself.`
+    : `Parallel work is enabled. Split a large goal into independent workstreams/waves for the configured roles. Start independent workstreams together, keep their \`taskId\`s, and maintain their dependencies. Do not start a child whose work depends on unfinished results; wait for its completion wake, read \`task_status\`, then start the newly unblocked work.`;
+
+const orchestratorModeSection = (
+  delegatedRoles: ReadonlyArray<AgentRole>,
+  parallelChildAgents = false,
+): string => {
   const implementation = delegatedRoles.includes("implementation");
   return `## T3 Code orchestrator mode
 
-Child agents are configured for: ${delegatedRoles.join(", ")}. You are the orchestrator for that work: delegate it through \`delegate_task\` with the matching \`role\`; do not do it yourself.${implementation ? " Do not edit files, run shell commands, or implement fixes; delegate fixes to `implementation` and re-checks to `review`." : ""} Keep your own work to planning, assigning, reading results, and reporting to the user. Use \`delegate_task\`, not native subagents.`;
+Child agents are configured for: ${delegatedRoles.join(", ")}. You are the orchestrator for that work: delegate it through \`delegate_task\` with the matching \`role\`; do not do it yourself.${implementation ? " Do not edit files, run shell commands, or implement fixes; delegate fixes to `implementation` and re-checks to `review`." : ""} Keep your own work to planning, assigning, reading results, and reporting to the user. Use \`delegate_task\`, not native subagents.${
+    parallelChildAgents ? `\n\n${parallelChildAgentSection(implementation)}` : ""
+  }`;
 };
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
   delegatedRoles: ReadonlyArray<AgentRole> = [],
+  parallelChildAgents = false,
 ): ReadonlyArray<string> => {
   const orchestrator = delegatedRoles.length > 0;
   return [
@@ -44,13 +55,16 @@ Ordinary coding tasks need no T3 tools.
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
-    ...(orchestrator ? [orchestratorModeSection(delegatedRoles)] : []),
+    ...(orchestrator ? [orchestratorModeSection(delegatedRoles, parallelChildAgents)] : []),
   ];
 };
 
-const orchestrationText = (delegatedRoles: ReadonlyArray<AgentRole> = []): string => `
+const orchestrationText = (
+  delegatedRoles: ReadonlyArray<AgentRole> = [],
+  parallelChildAgents = false,
+): string => `
 
-${t3CodeOrchestrationSections(true, delegatedRoles).join("\n\n")}
+${t3CodeOrchestrationSections(true, delegatedRoles, parallelChildAgents).join("\n\n")}
 `;
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = orchestrationText();
@@ -141,10 +155,11 @@ export function t3AcpPromptWithInstructions(input: {
 const orchestrationInstructions = (
   hasDeviceTools: boolean,
   delegatedRoles: ReadonlyArray<AgentRole> = [],
+  parallelChildAgents = false,
 ) =>
   hasDeviceTools
-    ? `${orchestrationText(delegatedRoles)}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : orchestrationText(delegatedRoles);
+    ? `${orchestrationText(delegatedRoles, parallelChildAgents)}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
+    : orchestrationText(delegatedRoles, parallelChildAgents);
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -180,6 +195,9 @@ export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
   delegatedRoles: ReadonlyArray<AgentRole> = [],
+  parallelChildAgents = false,
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, delegatedRoles) : undefined;
+  return hasT3Mcp
+    ? orchestrationInstructions(hasDeviceTools, delegatedRoles, parallelChildAgents)
+    : undefined;
 }

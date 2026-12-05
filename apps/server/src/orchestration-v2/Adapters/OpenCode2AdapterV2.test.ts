@@ -255,11 +255,13 @@ const bigPickle: ModelSelection = { instanceId, model: "opencode/big-pickle" };
 const policy = (
   runtimeMode: "full-access" | "approval-required" = "full-access",
   delegatedRoles?: ReadonlyArray<AgentRole>,
+  parallelChildAgents = false,
 ) => ({
   runtimeMode,
   interactionMode: "default" as const,
   cwd: WORK,
   ...(delegatedRoles === undefined ? {} : { delegatedRoles }),
+  ...(parallelChildAgents ? { parallelChildAgents: true } : {}),
 });
 
 const providerThread = (now: DateTime.Utc): OrchestrationV2ProviderThread => ({
@@ -285,6 +287,7 @@ const turnInput = (
   modelSelection: ModelSelection = bigPickle,
   runtimeMode: "full-access" | "approval-required" = "full-access",
   delegatedRoles?: ReadonlyArray<AgentRole>,
+  parallelChildAgents = false,
 ) => ({
   appThread: {
     title: TITLE,
@@ -307,7 +310,7 @@ const turnInput = (
     senderThreadId: undefined,
   },
   modelSelection,
-  runtimePolicy: policy(runtimeMode, delegatedRoles),
+  runtimePolicy: policy(runtimeMode, delegatedRoles, parallelChildAgents),
 });
 
 const buildPaths = [
@@ -401,6 +404,7 @@ const resumed = (
     readonly fileSystem?: FileSystem.FileSystem;
     readonly onPrompt?: (input: unknown) => void;
     readonly delegatedRoles?: ReadonlyArray<AgentRole>;
+    readonly parallelChildAgents?: boolean;
     readonly instructions?: string;
   },
 ) =>
@@ -479,6 +483,7 @@ const resumed = (
       runtimePolicy: policy(
         options?.supervised === true ? "approval-required" : "full-access",
         options?.delegatedRoles,
+        options?.parallelChildAgents,
       ),
     });
     return { runtime, thread };
@@ -6074,7 +6079,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       const delegatedRoles = ["implementation", "review"] as const;
       const instructions = [
         buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model }),
-        t3OrchestrationSystemPrompt(true, false, delegatedRoles),
+        t3OrchestrationSystemPrompt(true, false, delegatedRoles, true),
         'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. Do not mark work you leave running, or PRs.',
       ].join("\n\n");
       const { runtime, thread } = yield* resumed(
@@ -6103,12 +6108,13 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         ],
         {
           delegatedRoles,
+          parallelChildAgents: true,
           instructions,
           version: "2.2.6",
         },
       );
       const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
-      yield* runtime.startTurn(turnInput(thread, bigPickle, "full-access", delegatedRoles));
+      yield* runtime.startTurn(turnInput(thread, bigPickle, "full-access", delegatedRoles, true));
       assert.equal((yield* Fiber.join(terminal))?.status, "completed");
     }),
   );

@@ -150,17 +150,30 @@ export const layerFromProjectStore: Layer.Layer<
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
-        const delegatedRoles =
+        const delegation =
           input.thread.lineage.relationshipToParent === "subagent" ||
           input.thread.lineage.sideChat === true ||
           input.thread.lineage.workflowStep === true
-            ? []
+            ? undefined
             : yield* settingsService.getSettings.pipe(
-                Effect.map((settings) =>
-                  AGENT_ROLES.filter((role) => settings.agentRoleRoutings[role]?.enabled === true),
+                Effect.map((settings) => {
+                  const delegatedRoles = AGENT_ROLES.filter(
+                    (role) => settings.agentRoleRoutings[role]?.enabled === true,
+                  );
+                  return {
+                    delegatedRoles,
+                    parallelChildAgents:
+                      delegatedRoles.length > 0 && settings.parallelChildAgents === true,
+                  };
+                }),
+                Effect.orElseSucceed(
+                  (): {
+                    readonly delegatedRoles: ReadonlyArray<AgentRole>;
+                    readonly parallelChildAgents: boolean;
+                  } => ({ delegatedRoles: [], parallelChildAgents: false }),
                 ),
-                Effect.orElseSucceed((): ReadonlyArray<AgentRole> => []),
               );
+        const delegatedRoles = delegation?.delegatedRoles ?? [];
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
           instance === undefined
@@ -210,6 +223,7 @@ export const layerFromProjectStore: Layer.Layer<
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
           ...(delegatedRoles.length === 0 ? {} : { delegatedRoles }),
+          ...(delegation?.parallelChildAgents === true ? { parallelChildAgents: true } : {}),
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
         });
       }),
