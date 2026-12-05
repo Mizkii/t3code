@@ -28,6 +28,7 @@ import {
   type RuntimeRequestId,
   type ThreadId,
   type ThreadToolOverrides,
+  type ThreadChildAgentSettings,
   type ThreadEnvMode,
   type UploadChatAttachment,
   type GuestMessageId,
@@ -173,6 +174,10 @@ export interface SetThreadInteractionModeInput extends ThreadCommandInput {
 
 export interface SetThreadToolOverridesInput extends ThreadCommandInput {
   readonly toolOverrides: ThreadToolOverrides;
+}
+
+export interface SetThreadChildAgentSettingsInput extends ThreadCommandInput {
+  readonly childAgentSettings: ThreadChildAgentSettings;
 }
 
 interface StartThreadBootstrap {
@@ -820,6 +825,17 @@ export const setThreadToolOverrides = Effect.fn("EnvironmentCommands.setThreadTo
     });
   },
 );
+
+export const setThreadChildAgentSettings = Effect.fn(
+  "EnvironmentCommands.setThreadChildAgentSettings",
+)(function* (input: SetThreadChildAgentSettingsInput) {
+  return yield* dispatch({
+    type: "thread.child-agent-settings.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    childAgentSettings: input.childAgentSettings,
+  });
+});
 // Servers without native resume dispatch command.text verbatim; newer ones clear
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";

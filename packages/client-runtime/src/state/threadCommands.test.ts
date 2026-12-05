@@ -605,3 +605,29 @@ describe("settle and snooze while the environment is offline", () => {
     }),
   );
 });
+
+describe("child agent settings", () => {
+  it.effect("dispatches a thread's child agent settings", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const childAgentSettings = {
+        agentRoleRoutings: {},
+        parallelChildAgents: true,
+      };
+      const pending = yield* Effect.forkChild(
+        h.commands.setChildAgentSettings.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, childAgentSettings },
+        }),
+      );
+      const request = yield* Queue.take(h.requests);
+      expect(request.command).toMatchObject({
+        type: "thread.child-agent-settings.set",
+        threadId: THREAD_ID,
+        childAgentSettings,
+      });
+      yield* Deferred.succeed(request.reply, { sequence: 1 });
+      expect(yield* Fiber.join(pending)).toEqual({ sequence: 1 });
+    }),
+  );
+});

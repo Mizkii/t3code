@@ -6406,6 +6406,68 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("persists a thread's child agent settings and exposes them on its shell", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:child-agent-settings");
+      const childAgentSettings = {
+        agentRoleRoutings: {
+          review: {
+            enabled: true,
+            modelSelection: {
+              instanceId: providerInstanceId,
+              model: "gpt-5.4",
+            },
+          },
+        },
+        parallelChildAgents: true,
+      };
+      const thread = {
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        id: threadId,
+        projectId: ProjectId.make("project:child-agent-settings"),
+        title: "Child agents",
+        providerInstanceId,
+        modelSelection,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      };
+      yield* projectionStore.apply({
+        id: EventId.make("event:child-agent-settings:created"),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: thread,
+      });
+      yield* projectionStore.apply({
+        id: EventId.make("event:child-agent-settings:updated"),
+        type: "thread.child-agent-settings-updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...thread, childAgentSettings },
+      });
+
+      const projection = yield* projectionStore.getThreadProjection(threadId);
+      assert.deepEqual(projection.thread.childAgentSettings, childAgentSettings);
+      const shell = yield* projectionStore.getThreadShell(threadId);
+      assert.deepEqual(shell?.childAgentSettings, childAgentSettings);
+    }),
+  );
+
   it.effect("scopes actionable provider state to the requested bounded thread", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

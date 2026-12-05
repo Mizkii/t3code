@@ -249,7 +249,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               />
             ) : null,
           childAgents: show.childAgents ? (
-            <ChildAgentRoutingControl environmentId={props.environmentId} />
+            <ChildAgentRoutingControl
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+            />
           ) : null,
           mcpServers: show.mcpServers ? (
             <ThreadMcpServersPanel environmentId={props.environmentId} />

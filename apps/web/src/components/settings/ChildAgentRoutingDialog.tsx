@@ -7,13 +7,18 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderModel,
+  type ThreadChildAgentSettings,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { RotateCcwIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { useThreadShell } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -29,10 +34,11 @@ import {
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import {
   activeChildAgentRoleCount,
+  canResetChildAgentSettings,
   firstRoutableProvider,
-  hasChildAgentSettings,
   providerCanRunChildTask,
   reasoningDescriptorForModel,
+  resolveChildAgentSettings,
   reasoningValueForSelection,
   selectionForModel,
   selectionForProvider,
@@ -55,34 +61,57 @@ const providerLabel = (provider: ServerProvider): string => provider.instanceId;
 
 export function ChildAgentRoutingDialog(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const gt = useGT();
   const settings = useEnvironmentSettings(props.environmentId);
-  const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
+  const thread = useThreadShell({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+  });
+  const setChildAgentSettings = useOrchestrationCommand(threadEnvironment.setChildAgentSettings, {
+    label: "save child agent settings",
+  });
   const canWrite = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ??
     EMPTY_SERVER_PROVIDERS;
-  const routings = settings.agentRoleRoutings;
+  const override = thread?.childAgentSettings;
+  const effective = resolveChildAgentSettings(
+    override,
+    settings.agentRoleRoutings,
+    settings.parallelChildAgents,
+  );
+  const routings = effective.agentRoleRoutings;
+  const parallelChildAgents = effective.parallelChildAgents;
   const activeCount = activeChildAgentRoleCount(routings);
   const routableProviders = providers.filter(providerCanRunChildTask);
   const childTasksReady = routableProviders.length > 0;
-  const save = (role: AgentRole, routing: AgentRoleRouting) => {
+  const save = (childAgentSettings: ThreadChildAgentSettings) => {
     if (!canWrite) return;
-    updateSettings({ agentRoleRoutings: { ...routings, [role]: routing } });
+    void setChildAgentSettings({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, childAgentSettings },
+    });
+  };
+  const saveRole = (role: AgentRole, routing: AgentRoleRouting) => {
+    save({
+      agentRoleRoutings: { ...routings, [role]: routing },
+      parallelChildAgents,
+    });
   };
   const setEnabled = (role: AgentRole, enabled: boolean) => {
     const routing = routings[role];
     if (routing !== undefined) {
-      save(role, { ...routing, enabled });
+      saveRole(role, { ...routing, enabled });
       return;
     }
     if (!enabled) return;
     const provider = firstRoutableProvider(providers);
     const selection = provider === undefined ? undefined : selectionForProvider(provider);
-    if (selection !== undefined) save(role, { enabled: true, modelSelection: selection });
+    if (selection !== undefined) saveRole(role, { enabled: true, modelSelection: selection });
   };
 
   return (
@@ -119,8 +148,15 @@ export function ChildAgentRoutingDialog(props: {
               className="ms-auto"
               size="xs"
               variant="outline"
-              disabled={!canWrite || !hasChildAgentSettings(routings, settings.parallelChildAgents)}
-              onClick={() => updateSettings({ agentRoleRoutings: {}, parallelChildAgents: false })}
+              disabled={
+                !canWrite ||
+                !canResetChildAgentSettings(
+                  override,
+                  settings.agentRoleRoutings,
+                  settings.parallelChildAgents,
+                )
+              }
+              onClick={() => save({ agentRoleRoutings: {}, parallelChildAgents: false })}
             >
               <RotateCcwIcon className="size-3" aria-hidden />
               <T>Reset Defaults</T>
@@ -128,8 +164,8 @@ export function ChildAgentRoutingDialog(props: {
           </div>
           <DialogDescription>
             <T>
-              Choose the provider, model and reasoning each kind of delegated work uses. A role
-              without a choice inherits the thread that delegates.
+              Choose the provider, model and reasoning each kind of delegated work uses in this
+              thread. A role without a choice inherits the thread that delegates.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -151,13 +187,12 @@ export function ChildAgentRoutingDialog(props: {
           <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-border/70 bg-muted/20 p-3">
             <Checkbox
               className="mt-0.5"
-              checked={settings.parallelChildAgents}
+              checked={parallelChildAgents}
               disabled={!canWrite}
               aria-label={gt`Parallel child agents`}
-              onCheckedChange={(checked) => {
-                if (!canWrite) return;
-                updateSettings({ parallelChildAgents: checked === true });
-              }}
+              onCheckedChange={(checked) =>
+                save({ agentRoleRoutings: routings, parallelChildAgents: checked === true })
+              }
             />
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">
@@ -199,7 +234,7 @@ export function ChildAgentRoutingDialog(props: {
                     routableProviders={routableProviders}
                     readOnly={!canWrite}
                     onEnabledChange={(enabled) => setEnabled(role, enabled)}
-                    onSave={(routing) => save(role, routing)}
+                    onSave={(routing) => saveRole(role, routing)}
                   />
                 ))}
               </tbody>

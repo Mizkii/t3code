@@ -1507,9 +1507,9 @@ export const ServerSettings = Schema.Struct({
   fallbackModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  /** A model per `delegate_task` role. A role with no entry inherits the parent thread's. */
+  /** Default model per `delegate_task` role, for threads without their own choice. */
   agentRoleRoutings: AgentRoleRoutings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  /** Let a configured orchestrator split work into independent worktree-isolated children. */
+  /** Default for splitting work into independent worktree-isolated children, per thread. */
   parallelChildAgents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   defaultRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE)),

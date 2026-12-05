@@ -28,6 +28,7 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  type ThreadChildAgentSettings,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -1279,6 +1280,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       readonly model: string;
       readonly options?: ReadonlyArray<{ readonly id: string; readonly value: unknown }>;
     } = { instanceId: codexInstanceId, model: "gpt-5.4" },
+    childAgentSettings?: ThreadChildAgentSettings,
   ): OrchestrationV2ThreadProjection =>
     ({
       thread: {
@@ -1290,6 +1292,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
+        ...(childAgentSettings === undefined ? {} : { childAgentSettings }),
       },
       runs: [
         {
@@ -2503,6 +2506,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       Effect.gen(function* () {
         const altInstanceId = ProviderInstanceId.make("codex-alt");
         const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const childAgentSettings = yield* Ref.make<ThreadChildAgentSettings | undefined>(undefined);
         const task = {
           id: taskId,
           threadId: parentThreadId,
@@ -2530,11 +2534,12 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
             getThreadRecords: (threadId) =>
-              Effect.succeed(
-                threadId === parentThreadId
-                  ? parentProjection(delegated ? [task] : [])
-                  : childProjection,
-              ),
+              Effect.gen(function* () {
+                const settings = yield* Ref.get(childAgentSettings);
+                return threadId === parentThreadId
+                  ? parentProjection(delegated ? [task] : [], undefined, settings)
+                  : childProjection;
+              }),
             isProviderInstanceEnabledForProject: () => Effect.succeed(true),
             assertProviderInstanceEnabled: () => Effect.void,
             dispatch: (command) =>
@@ -2648,6 +2653,63 @@ describe("OrchestratorMcpService provider resolution", () => {
           });
           assert.equal(disabled.status, "running");
 
+          // A thread's own routing wins over the environment's saved role.
+          yield* settings.updateSettings({
+            agentRoleRoutings: {
+              review: {
+                enabled: true,
+                modelSelection: {
+                  instanceId: altInstanceId,
+                  model: "gpt-5.4-mini",
+                  options: [{ id: "reasoningEffort", value: "high" }],
+                },
+              },
+            },
+          });
+          yield* Ref.set(childAgentSettings, {
+            agentRoleRoutings: {
+              review: {
+                enabled: true,
+                modelSelection: {
+                  instanceId: codexInstanceId,
+                  model: "gpt-5.4",
+                  options: [{ id: "reasoningEffort", value: "medium" }],
+                },
+              },
+            },
+            parallelChildAgents: false,
+          });
+          const threadRouted = yield* service.delegateTask(scope, {
+            task: "Review the thread's change.",
+            role: "review",
+            target: {
+              providerInstanceId: codexInstanceId,
+              model: "gpt-5.4",
+              options: [{ id: "reasoningEffort", value: "xhigh" }],
+            },
+            mode: "async",
+            clientRequestId: "delegate-role-thread",
+          });
+          assert.equal(threadRouted.status, "running");
+
+          // An explicit empty map disables roles without falling back to the environment.
+          yield* Ref.set(childAgentSettings, {
+            agentRoleRoutings: {},
+            parallelChildAgents: false,
+          });
+          const threadEmpty = yield* service.delegateTask(scope, {
+            task: "Review without a thread role.",
+            role: "review",
+            target: {
+              providerInstanceId: codexInstanceId,
+              model: "gpt-5.4",
+              options: [{ id: "reasoningEffort", value: "xhigh" }],
+            },
+            mode: "async",
+            clientRequestId: "delegate-role-thread-empty",
+          });
+          assert.equal(threadEmpty.status, "running");
+
           const commands = yield* Ref.get(dispatched);
           const routedRequest = commands[0] as {
             modelSelection: { instanceId: string; model: string; options?: unknown };
@@ -2669,6 +2731,22 @@ describe("OrchestratorMcpService provider resolution", () => {
             modelSelection: { instanceId: string; model: string; options?: unknown };
           };
           assert.deepEqual(disabledRequest.modelSelection, {
+            instanceId: codexInstanceId,
+            model: "gpt-5.4",
+            options: [{ id: "reasoningEffort", value: "xhigh" }],
+          });
+          const threadRoutedRequest = commands[3] as {
+            modelSelection: { instanceId: string; model: string; options?: unknown };
+          };
+          assert.deepEqual(threadRoutedRequest.modelSelection, {
+            instanceId: codexInstanceId,
+            model: "gpt-5.4",
+            options: [{ id: "reasoningEffort", value: "medium" }],
+          });
+          const threadEmptyRequest = commands[4] as {
+            modelSelection: { instanceId: string; model: string; options?: unknown };
+          };
+          assert.deepEqual(threadEmptyRequest.modelSelection, {
             instanceId: codexInstanceId,
             model: "gpt-5.4",
             options: [{ id: "reasoningEffort", value: "xhigh" }],

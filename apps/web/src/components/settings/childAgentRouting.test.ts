@@ -9,10 +9,12 @@ import {
 } from "@t3tools/contracts";
 import {
   activeChildAgentRoleCount,
+  canResetChildAgentSettings,
   hasChildAgentSettings,
   providerCanRunChildTask,
   reasoningDescriptorForModel,
   reasoningValueForSelection,
+  resolveChildAgentSettings,
   withReasoningValue,
 } from "./childAgentRouting";
 
@@ -90,6 +92,53 @@ describe("hasChildAgentSettings", () => {
       ),
     ).toBe(true);
     expect(hasChildAgentSettings({}, true)).toBe(true);
+  });
+});
+
+describe("resolveChildAgentSettings", () => {
+  it("uses a thread's settings even when they are empty, otherwise the environment defaults", () => {
+    const environmentRoutings = {
+      review: {
+        enabled: true,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.2-sol" },
+      },
+    };
+    expect(resolveChildAgentSettings(undefined, environmentRoutings, true)).toEqual({
+      agentRoleRoutings: environmentRoutings,
+      parallelChildAgents: true,
+    });
+    expect(
+      resolveChildAgentSettings(
+        { agentRoleRoutings: {}, parallelChildAgents: false },
+        environmentRoutings,
+        true,
+      ),
+    ).toEqual({ agentRoleRoutings: {}, parallelChildAgents: false });
+  });
+});
+
+describe("canResetChildAgentSettings", () => {
+  it("enables reset for a thread override or active environment defaults", () => {
+    expect(canResetChildAgentSettings(undefined, {}, false)).toBe(false);
+    expect(
+      canResetChildAgentSettings({ agentRoleRoutings: {}, parallelChildAgents: false }, {}, false),
+    ).toBe(true);
+    expect(canResetChildAgentSettings(undefined, {}, true)).toBe(true);
+    expect(
+      canResetChildAgentSettings(
+        undefined,
+        {
+          review: {
+            enabled: false,
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-6.2-sol",
+            },
+          },
+        },
+        false,
+      ),
+    ).toBe(true);
   });
 });
 

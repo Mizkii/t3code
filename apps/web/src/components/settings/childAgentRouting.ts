@@ -6,6 +6,7 @@ import {
   type SelectProviderOptionDescriptor,
   type ServerProvider,
   type ServerProviderModel,
+  type ThreadChildAgentSettings,
   isProviderAvailable,
 } from "@t3tools/contracts";
 
@@ -19,6 +20,32 @@ export function hasChildAgentSettings(
   parallelChildAgents: boolean,
 ): boolean {
   return Object.keys(routings).length > 0 || parallelChildAgents;
+}
+
+/** A thread's own choices win even when they are empty; otherwise the environment defaults apply. */
+export function resolveChildAgentSettings(
+  override: ThreadChildAgentSettings | undefined,
+  environmentRoutings: AgentRoleRoutings,
+  environmentParallelChildAgents: boolean,
+): ThreadChildAgentSettings {
+  return (
+    override ?? {
+      agentRoleRoutings: environmentRoutings,
+      parallelChildAgents: environmentParallelChildAgents,
+    }
+  );
+}
+
+/** Reset clears a thread override, or the environment defaults when the thread has none. */
+export function canResetChildAgentSettings(
+  override: ThreadChildAgentSettings | undefined,
+  environmentRoutings: AgentRoleRoutings,
+  environmentParallelChildAgents: boolean,
+): boolean {
+  return (
+    override !== undefined ||
+    hasChildAgentSettings(environmentRoutings, environmentParallelChildAgents)
+  );
 }
 
 export function providerCanRunChildTask(provider: ServerProvider): boolean {

@@ -3,17 +3,25 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
+  CommandId,
   EnvironmentId,
+  EventId,
   NodeId,
+  ProjectId,
+  ProviderInstanceId,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
+  ThreadChildAgentSettings,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
+  OrchestrationV2Command,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2DomainEventJson,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
@@ -38,6 +46,10 @@ const decodeOrchestrationV2ProviderThread = Schema.decodeUnknownSync(Orchestrati
 const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
   OrchestrationV2ProviderCapabilities,
 );
+const decodeThreadChildAgentSettings = Schema.decodeSync(ThreadChildAgentSettings);
+const decodeOrchestrationV2Command = Schema.decodeSync(OrchestrationV2Command);
+const decodeOrchestrationV2DomainEvent = Schema.decodeSync(OrchestrationV2DomainEvent);
+const decodeOrchestrationV2DomainEventJson = Schema.decodeSync(OrchestrationV2DomainEventJson);
 
 describe("orchestration V2 contracts", () => {
   it("decodes thread event types from a newer server as skippable items", () => {
@@ -83,6 +95,87 @@ describe("orchestration V2 contracts", () => {
         { ...detached("event-4", 4), event: { ...detached("event-4", 4).event, payload: {} } },
       ]),
     ).toThrow();
+  });
+
+  it("decodes per-thread child agent settings on commands, events and JSON events", () => {
+    const threadId = ThreadId.make("thread:child-agent-settings");
+    const childAgentSettings = {
+      agentRoleRoutings: {
+        review: {
+          enabled: true,
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4",
+          },
+        },
+      },
+      parallelChildAgents: true,
+    };
+    const thread = {
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      id: threadId,
+      projectId: ProjectId.make("project:child-agent-settings"),
+      title: "Child agents",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      },
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+      childAgentSettings,
+    };
+
+    expect(decodeThreadChildAgentSettings(childAgentSettings)).toEqual(childAgentSettings);
+    const command = decodeOrchestrationV2Command({
+      type: "thread.child-agent-settings.set",
+      commandId: CommandId.make("command:child-agent-settings"),
+      threadId,
+      childAgentSettings,
+    });
+    expect(command).toMatchObject({
+      type: "thread.child-agent-settings.set",
+      childAgentSettings,
+    });
+    const event = decodeOrchestrationV2DomainEvent({
+      id: EventId.make("event:child-agent-settings"),
+      type: "thread.child-agent-settings-updated",
+      threadId,
+      occurredAt: now,
+      payload: thread,
+    });
+    expect(event).toMatchObject({
+      type: "thread.child-agent-settings-updated",
+      payload: { childAgentSettings },
+    });
+    const jsonEvent = decodeOrchestrationV2DomainEventJson({
+      id: EventId.make("event:child-agent-settings-json"),
+      type: "thread.child-agent-settings-updated",
+      threadId,
+      occurredAt: DateTime.formatIso(now),
+      payload: {
+        ...thread,
+        createdAt: DateTime.formatIso(now),
+        updatedAt: DateTime.formatIso(now),
+      },
+    });
+    expect(jsonEvent).toMatchObject({
+      type: "thread.child-agent-settings-updated",
+      payload: { childAgentSettings },
+    });
   });
 
   it("skips turn item types from a newer server in snapshots and turn-item events", () => {

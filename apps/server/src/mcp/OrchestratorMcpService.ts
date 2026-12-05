@@ -89,6 +89,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -3107,8 +3108,13 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const threadRoutings = parent.thread.childAgentSettings?.agentRoleRoutings;
       const roleSettingsResult =
-        input.role === undefined ? undefined : yield* Effect.result(serverSettings.getSettings);
+        input.role === undefined
+          ? undefined
+          : threadRoutings === undefined
+            ? yield* Effect.result(serverSettings.getSettings)
+            : Result.succeed({ agentRoleRoutings: threadRoutings });
       if (roleSettingsResult?._tag === "Failure" && !isRetryOfAcceptedDelegation) {
         return yield* failure(
           "orchestration_error",

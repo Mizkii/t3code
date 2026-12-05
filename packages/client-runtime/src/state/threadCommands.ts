@@ -55,6 +55,7 @@ import {
   setThreadInteractionMode,
   setThreadRuntimeMode,
   setThreadToolOverrides,
+  setThreadChildAgentSettings,
   pinThread,
   reorderPinnedThread,
   reorderActiveThread,
@@ -429,6 +430,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setToolOverrides: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-tool-overrides",
       execute: setThreadToolOverrides,
+      scheduler,
+      concurrency,
+    }),
+    setChildAgentSettings: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-child-agent-settings",
+      execute: setThreadChildAgentSettings,
       scheduler,
       concurrency,
     }),

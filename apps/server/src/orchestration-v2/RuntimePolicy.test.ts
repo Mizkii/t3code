@@ -249,6 +249,52 @@ it.layer(layerWithRouting)("RuntimePolicyV2 with child agents", (it) => {
       }
     }),
   );
+
+  it.effect("uses a thread's child agent settings over the environment defaults", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const resolve = (
+        childAgentSettings: NonNullable<OrchestrationV2AppThread["childAgentSettings"]>,
+      ) =>
+        policy.resolve({
+          thread: { ...makeThread({ now, worktreePath: null }), childAgentSettings },
+          modelSelection,
+        });
+
+      const overridden = yield* resolve({
+        agentRoleRoutings: { design: { enabled: true, modelSelection } },
+        parallelChildAgents: true,
+      });
+      assert.deepEqual(overridden.delegatedRoles, ["design"]);
+      assert.isTrue(overridden.parallelChildAgents);
+
+      const empty = yield* resolve({
+        agentRoleRoutings: {},
+        parallelChildAgents: true,
+      });
+      assert.notProperty(empty, "delegatedRoles");
+      assert.notProperty(empty, "parallelChildAgents");
+
+      const child = yield* policy.resolve({
+        thread: {
+          ...makeThread({ now, worktreePath: null }),
+          lineage: {
+            parentThreadId: ThreadId.make("thread:parent"),
+            relationshipToParent: "subagent",
+            rootThreadId: ThreadId.make("thread:parent"),
+          },
+          childAgentSettings: {
+            agentRoleRoutings: { design: { enabled: true, modelSelection } },
+            parallelChildAgents: true,
+          },
+        },
+        modelSelection,
+      });
+      assert.notProperty(child, "delegatedRoles");
+      assert.notProperty(child, "parallelChildAgents");
+    }),
+  );
 });
 
 const failingSettingsLayer = Layer.mock(ServerSettings.ServerSettingsService)({
@@ -274,6 +320,21 @@ it.layer(layerWithFailingSettings)("RuntimePolicyV2 when settings cannot be read
 
       assert.notProperty(resolved, "delegatedRoles");
       assert.notProperty(resolved, "parallelChildAgents");
+
+      const overridden = yield* policy.resolve({
+        thread: {
+          ...makeThread({ now: yield* DateTime.now, worktreePath: null }),
+          childAgentSettings: {
+            agentRoleRoutings: {
+              review: { enabled: true, modelSelection },
+            },
+            parallelChildAgents: true,
+          },
+        },
+        modelSelection,
+      });
+      assert.deepEqual(overridden.delegatedRoles, ["review"]);
+      assert.isTrue(overridden.parallelChildAgents);
     }),
   );
 });

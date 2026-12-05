@@ -53,6 +53,7 @@ import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
+import { ThreadChildAgentSettings } from "./agentRole.ts";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -618,6 +619,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   tags: Schema.optional(StoredThreadTags),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Child-agent routing and parallel work for this thread. Absent: use environment defaults. */
+  childAgentSettings: Schema.optional(ThreadChildAgentSettings),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -2327,6 +2330,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.child-agent-settings-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.metadata-updated",
@@ -2602,6 +2606,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   tags: Schema.optional(StoredThreadTags),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Child-agent routing and parallel work for this thread. Absent: use environment defaults. */
+  childAgentSettings: Schema.optional(ThreadChildAgentSettings),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -3302,6 +3308,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.child-agent-settings-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.pull-request-synced",
@@ -3591,6 +3598,13 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     toolOverrides: ThreadToolOverrides,
+  }),
+  Schema.Struct({
+    /** Replaces this thread's child-agent routing and parallel-work choice. */
+    type: Schema.Literal("thread.child-agent-settings.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    childAgentSettings: ThreadChildAgentSettings,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),

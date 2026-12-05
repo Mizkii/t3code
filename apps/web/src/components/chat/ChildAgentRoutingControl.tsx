@@ -1,12 +1,16 @@
-import { AGENT_ROLES, type EnvironmentId } from "@t3tools/contracts";
+import { AGENT_ROLES, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { T } from "gt-react";
 import { WorkflowIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { useThreadShell } from "../../state/entities";
 import { ChildAgentRoutingDialog } from "../settings/ChildAgentRoutingDialog";
-import { activeChildAgentRoleCount } from "../settings/childAgentRouting";
+import {
+  activeChildAgentRoleCount,
+  resolveChildAgentSettings,
+} from "../settings/childAgentRouting";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -14,10 +18,22 @@ import {
 } from "./threadDetailsPanelStyles";
 
 /** The thread details row that opens role-by-role child model routing. */
-export function ChildAgentRoutingControl(props: { readonly environmentId: EnvironmentId }) {
+export function ChildAgentRoutingControl(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
   const [open, setOpen] = useState(false);
   const settings = useEnvironmentSettings(props.environmentId);
-  const active = activeChildAgentRoleCount(settings.agentRoleRoutings);
+  const thread = useThreadShell({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+  });
+  const effective = resolveChildAgentSettings(
+    thread?.childAgentSettings,
+    settings.agentRoleRoutings,
+    settings.parallelChildAgents,
+  );
+  const active = activeChildAgentRoleCount(effective.agentRoleRoutings);
   return (
     <>
       <ThreadDetailsControl
@@ -53,6 +69,7 @@ export function ChildAgentRoutingControl(props: { readonly environmentId: Enviro
       </ThreadDetailsControl>
       <ChildAgentRoutingDialog
         environmentId={props.environmentId}
+        threadId={props.threadId}
         open={open}
         onOpenChange={setOpen}
       />

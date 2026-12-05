@@ -1,6 +1,7 @@
 import {
   AGENT_ROLES,
   type AgentRole,
+  type AgentRoleRoutings,
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
   ModelSelection,
@@ -92,6 +93,20 @@ export function providerRuntimeMode(
     : "approval-required";
 }
 
+const delegationFrom = (
+  routings: AgentRoleRoutings,
+  parallelChildAgents: boolean,
+): {
+  readonly delegatedRoles: ReadonlyArray<AgentRole>;
+  readonly parallelChildAgents: boolean;
+} => {
+  const delegatedRoles = AGENT_ROLES.filter((role) => routings[role]?.enabled === true);
+  return {
+    delegatedRoles,
+    parallelChildAgents: delegatedRoles.length > 0 && parallelChildAgents,
+  };
+};
+
 const refuseAboveCeiling = (
   managedPolicy: ServerSettings.ServerSettingsService["Service"]["managedPolicy"],
   thread: OrchestrationV2AppThread,
@@ -150,29 +165,25 @@ export const layerFromProjectStore: Layer.Layer<
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
+        const childAgentSettings = input.thread.childAgentSettings;
         const delegation =
           input.thread.lineage.relationshipToParent === "subagent" ||
           input.thread.lineage.sideChat === true ||
           input.thread.lineage.workflowStep === true
             ? undefined
-            : yield* settingsService.getSettings.pipe(
-                Effect.map((settings) => {
-                  const delegatedRoles = AGENT_ROLES.filter(
-                    (role) => settings.agentRoleRoutings[role]?.enabled === true,
+            : yield* childAgentSettings === undefined
+                ? settingsService.getSettings.pipe(
+                    Effect.map((settings) =>
+                      delegationFrom(settings.agentRoleRoutings, settings.parallelChildAgents),
+                    ),
+                    Effect.orElseSucceed(() => delegationFrom({}, false)),
+                  )
+                : Effect.succeed(
+                    delegationFrom(
+                      childAgentSettings.agentRoleRoutings,
+                      childAgentSettings.parallelChildAgents,
+                    ),
                   );
-                  return {
-                    delegatedRoles,
-                    parallelChildAgents:
-                      delegatedRoles.length > 0 && settings.parallelChildAgents === true,
-                  };
-                }),
-                Effect.orElseSucceed(
-                  (): {
-                    readonly delegatedRoles: ReadonlyArray<AgentRole>;
-                    readonly parallelChildAgents: boolean;
-                  } => ({ delegatedRoles: [], parallelChildAgents: false }),
-                ),
-              );
         const delegatedRoles = delegation?.delegatedRoles ?? [];
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =

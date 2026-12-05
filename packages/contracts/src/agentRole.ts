@@ -40,3 +40,10 @@ export const AgentRoleRoutings = Schema.StructWithRest(Schema.Struct(AgentRoleRo
   Schema.Record(Schema.String, Schema.Unknown),
 ]);
 export type AgentRoleRoutings = typeof AgentRoleRoutings.Type;
+
+/** Per-thread child-agent choices; absent on a thread that uses the environment defaults. */
+export const ThreadChildAgentSettings = Schema.Struct({
+  agentRoleRoutings: AgentRoleRoutings,
+  parallelChildAgents: Schema.Boolean,
+});
+export type ThreadChildAgentSettings = typeof ThreadChildAgentSettings.Type;

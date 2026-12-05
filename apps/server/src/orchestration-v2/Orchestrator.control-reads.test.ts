@@ -504,6 +504,63 @@ it.effect("a change to a thread's tool overrides waits for its work and replaces
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("stores a thread's child agent settings without restarting its session", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const threadId = ThreadId.make("thread:child-agent-settings");
+    const commandId = CommandId.make("child-agent-settings:set");
+    const childAgentSettings = {
+      agentRoleRoutings: {
+        review: {
+          enabled: true,
+          modelSelection: {
+            instanceId,
+            model: "gpt-5.4",
+            options: [{ id: "reasoningEffort", value: "medium" }],
+          },
+        },
+      },
+      parallelChildAgents: true,
+    };
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-child-agent-settings"),
+      threadId,
+      projectId: ProjectId.make("project:child-agent-settings"),
+      title: "Child agents",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    const result = yield* orchestrator.dispatch({
+      type: "thread.child-agent-settings.set",
+      commandId,
+      threadId,
+      childAgentSettings,
+    });
+
+    assert.isTrue(
+      result.storedEvents.some(({ event }) => event.type === "thread.child-agent-settings-updated"),
+    );
+    assert.deepEqual(
+      (yield* projections.getThreadProjection(threadId)).thread.childAgentSettings,
+      childAgentSettings,
+    );
+    assert.deepEqual(
+      (yield* projections.getThreadShell(threadId))?.childAgentSettings,
+      childAgentSettings,
+    );
+    assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("marks a never-visited thread's first completion unread", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
