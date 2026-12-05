@@ -1,4 +1,6 @@
 import {
+  AGENT_ROLES,
+  type AgentRole,
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
   ModelSelection,
@@ -141,12 +143,24 @@ export const layerFromProjectStore: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const settingsService = yield* ServerSettings.ServerSettingsService;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    const { managedPolicy } = settingsService;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
+        const delegatedRoles =
+          input.thread.lineage.relationshipToParent === "subagent" ||
+          input.thread.lineage.sideChat === true ||
+          input.thread.lineage.workflowStep === true
+            ? []
+            : yield* settingsService.getSettings.pipe(
+                Effect.map((settings) =>
+                  AGENT_ROLES.filter((role) => settings.agentRoleRoutings[role]?.enabled === true),
+                ),
+                Effect.orElseSucceed((): ReadonlyArray<AgentRole> => []),
+              );
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
           instance === undefined
@@ -195,6 +209,7 @@ export const layerFromProjectStore: Layer.Layer<
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          ...(delegatedRoles.length === 0 ? {} : { delegatedRoles }),
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
         });
       }),

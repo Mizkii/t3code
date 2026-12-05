@@ -92,6 +92,26 @@ describe("T3 device instructions", () => {
     assert.equal(providerRun(true), "Check the login screen.");
   });
 
+  it("switches a configured parent to orchestrator mode", () => {
+    const orchestrated = t3OrchestrationSystemPrompt(true, false, ["implementation", "review"]);
+    assert.include(orchestrated, "## T3 Code orchestrator mode");
+    assert.include(orchestrated, "implementation, review");
+    assert.include(orchestrated, "Do not edit files, run shell commands, or implement fixes");
+    assert.include(orchestrated, "delegate fixes to `implementation`");
+    assert.notInclude(orchestrated, "Fix small review findings yourself");
+    assert.notInclude(orchestrated, "Subagents: use your native tool");
+    assert.include(orchestrated, "Use `delegate_task` for subagents");
+
+    // A configured review alone delegates reviews; implementation stays with the parent.
+    const reviewOnly = t3OrchestrationSystemPrompt(true, false, ["review"]);
+    assert.include(reviewOnly, "## T3 Code orchestrator mode");
+    assert.notInclude(reviewOnly, "Do not edit files");
+    assert.include(reviewOnly, "Fix small review findings yourself");
+
+    assert.notInclude(t3OrchestrationSystemPrompt(true, false), "## T3 Code orchestrator mode");
+    assert.include(t3OrchestrationSystemPrompt(true, false), "Fix small review findings yourself");
+  });
+
   it("reach ACP agents again when device access changes mid-thread", () => {
     const state = { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false } as const;
     const withDevices = t3AcpPromptWithInstructions({

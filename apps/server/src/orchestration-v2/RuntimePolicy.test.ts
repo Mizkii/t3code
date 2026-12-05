@@ -100,9 +100,10 @@ const layerWorkspaceFoldersTest = Layer.mock(WorkspaceFolders.WorkspaceFolders)(
 const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
+  settingsOverrides: Parameters<typeof ServerSettings.layerTest>[0] = {},
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(ServerSettings.layerTest({}, policy)),
+    Layer.provide(ServerSettings.layerTest(settingsOverrides, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -218,6 +219,41 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
 
       assert.deepEqual((yield* resolve(null)).workspace, trackedWorkspace);
       assert.notProperty(yield* resolve("/work"), "workspace");
+    }),
+  );
+});
+
+const layerWithRouting = layerWithPolicy(undefined, layerWorkspaceFoldersTest, {
+  agentRoleRoutings: {
+    implementation: { enabled: true, modelSelection },
+    review: { enabled: true, modelSelection },
+    test: { enabled: false, modelSelection },
+  },
+});
+
+it.layer(layerWithRouting)("RuntimePolicyV2 with child agents", (it) => {
+  it.effect("marks the top-level thread as an orchestrator but not a delegated child", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const top = yield* policy.resolve({
+        thread: makeThread({ now, worktreePath: null }),
+        modelSelection,
+      });
+      assert.deepEqual(top.delegatedRoles, ["implementation", "review"]);
+
+      const child = yield* policy.resolve({
+        thread: {
+          ...makeThread({ now, worktreePath: null }),
+          lineage: {
+            parentThreadId: ThreadId.make("thread:parent"),
+            relationshipToParent: "subagent",
+            rootThreadId: ThreadId.make("thread:parent"),
+          },
+        },
+        modelSelection,
+      });
+      assert.notProperty(child, "delegatedRoles");
     }),
   );
 });

@@ -13,7 +13,7 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 ## Route work by role
 
-Open **Configure child agents** in the thread details panel to give each `delegate_task` role its own provider, model, and reasoning level. The roles are implementation, research, review, design, test, and general. An enabled role's choice wins even when the agent proposes a different target; a role with no choice inherits the thread's model. Changes apply to the next delegation, including from a thread that is already running.
+Open **Configure child agents** in the thread details panel to give each `delegate_task` role its own provider, model, and reasoning level. The roles are implementation, research, review, design, test, and general. An enabled role's choice wins even when the agent proposes a different target; a role with no choice inherits the thread's model. When implementation is enabled, the parent thread runs as an orchestrator: it delegates code changes and cannot edit files or run shell commands itself. Changes apply to the next delegation, including from a thread that is already running.
 
 ## Follow and manage subagents
 

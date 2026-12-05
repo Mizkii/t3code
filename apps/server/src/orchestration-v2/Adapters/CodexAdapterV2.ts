@@ -1015,6 +1015,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
               nativeSubagents: input.subscriptionSharing !== true,
+              ...(input.runtimePolicy.delegatedRoles === undefined
+                ? {}
+                : { delegatedRoles: input.runtimePolicy.delegatedRoles }),
             },
           )
         : undefined;
