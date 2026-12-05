@@ -1053,6 +1053,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
     readonly mcp: boolean;
     readonly deviceToolsAvailable: boolean;
     readonly agentFeedback?: "off" | "on-request" | "auto";
+    readonly delegatedRoles?: ReadonlyArray<"implementation" | "review">;
   }) =>
     ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: {
@@ -1067,6 +1068,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
         : {}),
       deviceToolsAvailable: input.deviceToolsAvailable,
       agentFeedback: input.agentFeedback ?? "off",
+      ...(input.delegatedRoles === undefined ? {} : { delegatedRoles: input.delegatedRoles }),
       environment: {},
     });
   const append = (input: Parameters<typeof options>[0]) =>
@@ -1081,6 +1083,25 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   it("leaves the device block out without device access or without T3 tools", () => {
     assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## T3 Code devices");
     assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## T3 Code devices");
+  });
+
+  it("turns a configured implementation role into an orchestrator", () => {
+    const input = {
+      mcp: true,
+      deviceToolsAvailable: false,
+      delegatedRoles: ["implementation", "review"] as const,
+    };
+    const text = append(input);
+    assert.include(text, "## T3 Code orchestrator mode");
+    assert.include(text, "Do not edit files");
+    assert.notInclude(text, "Subagents: use your native tool");
+    assert.includeMembers(options(input).disallowedTools ?? [], [
+      "Task",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "Bash",
+    ]);
   });
 
   it("gives the agent feedback line only to a session with T3 tools", () => {
