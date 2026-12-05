@@ -3110,10 +3110,6 @@ const make = Effect.gen(function* () {
           ? resolveAgentRoleModelSelection({
               routings: roleSettingsResult.success.agentRoleRoutings,
               role: input.role,
-              explicitProviderInstanceId: input.target?.providerInstanceId,
-              explicitDriverKind: input.target?.driverKind,
-              explicitModel: input.target?.model,
-              explicitOptions: input.target?.options,
             })
           : undefined;
       const targetInput =
@@ -3121,9 +3117,10 @@ const make = Effect.gen(function* () {
           ? input.target
           : {
               ...input.target,
+              driverKind: undefined,
               providerInstanceId: roleSelection.instanceId,
               model: roleSelection.model,
-              ...(roleSelection.options === undefined ? {} : { options: roleSelection.options }),
+              options: roleSelection.options,
             };
       const target = yield* resolveTargetRechecking({
         parent,

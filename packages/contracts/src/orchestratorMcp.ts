@@ -174,7 +174,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   role: Schema.optional(
     OrchestratorMcpTaskRole.annotate({
       description:
-        "What kind of work this is. Its configured provider, model and reasoning apply unless `target` names a provider or model.",
+        "What kind of work this is. Its configured provider, model and reasoning apply even when `target` names another; a disabled or unconfigured role uses `target`.",
     }),
   ),
   isolation: Schema.optional(
