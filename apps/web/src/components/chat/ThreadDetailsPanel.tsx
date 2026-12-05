@@ -20,6 +20,7 @@ import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { ChildAgentRoutingControl } from "./ChildAgentRoutingControl";
+import { ThreadMcpServersPanel } from "./ThreadMcpServersPanel";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
@@ -193,6 +194,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           childAgents: density !== "essential" && visible.childAgents,
+          mcpServers: density !== "essential" && visible.mcpServers,
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests still need somewhere to show.
           pullRequests: !(offersGit && folderIsRepo) && visible.branch,
@@ -248,6 +250,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             ) : null,
           childAgents: show.childAgents ? (
             <ChildAgentRoutingControl environmentId={props.environmentId} />
+          ) : null,
+          mcpServers: show.mcpServers ? (
+            <ThreadMcpServersPanel environmentId={props.environmentId} />
           ) : null,
           branch:
             show.branch || show.pullRequests ? (
