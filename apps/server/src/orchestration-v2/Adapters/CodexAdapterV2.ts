@@ -1018,6 +1018,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               ...(input.runtimePolicy.delegatedRoles === undefined
                 ? {}
                 : { delegatedRoles: input.runtimePolicy.delegatedRoles }),
+              ...(input.runtimePolicy.parallelChildAgents === true
+                ? { parallelChildAgents: true }
+                : {}),
             },
           )
         : undefined;

@@ -1509,6 +1509,8 @@ export const ServerSettings = Schema.Struct({
   ),
   /** A model per `delegate_task` role. A role with no entry inherits the parent thread's. */
   agentRoleRoutings: AgentRoleRoutings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Let a configured orchestrator split work into independent worktree-isolated children. */
+  parallelChildAgents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   defaultRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE)),
   ),
@@ -1983,6 +1985,7 @@ export const ServerSettingsPatch = Schema.Struct({
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   /** Replaces the whole role map; send `{}` to make every role inherit again. */
   agentRoleRoutings: Schema.optionalKey(AgentRoleRoutings),
+  parallelChildAgents: Schema.optionalKey(Schema.Boolean),
   /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
   projectSettingsOverrides: Schema.optionalKey(
     Schema.Record(

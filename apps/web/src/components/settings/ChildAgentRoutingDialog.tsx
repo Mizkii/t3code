@@ -147,6 +147,29 @@ export function ChildAgentRoutingDialog(props: {
               </T>
             </p>
           ) : null}
+          <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-border/70 bg-muted/20 p-3">
+            <Checkbox
+              className="mt-0.5"
+              checked={settings.parallelChildAgents}
+              disabled={!canWrite}
+              aria-label={gt`Parallel child agents`}
+              onCheckedChange={(checked) => {
+                if (!canWrite) return;
+                updateSettings({ parallelChildAgents: checked === true });
+              }}
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">
+                <T>Parallel child agents</T>
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                <T>
+                  Split large goals into independent workstreams. Each child gets its own worktree
+                  and branch; dependent work waits for the branch or fix it needs.
+                </T>
+              </p>
+            </div>
+          </div>
           <div className="-mx-1 overflow-x-auto px-1">
             <table className="w-full min-w-[42rem] table-fixed border-separate border-spacing-0 text-sm">
               <thead>
@@ -340,41 +363,38 @@ function ChildAgentRoleRow(props: {
       </td>
       <td className="py-2.5 pe-2">
         {reasoning === undefined || selection === undefined ? (
-          <span className="my-3.5 block h-px w-4 bg-border" aria-hidden />
+          <span className="flex h-8 items-center sm:h-7" aria-hidden>
+            <span className="block h-px w-4 bg-border" />
+          </span>
         ) : (
-          <>
-            <span className="mb-1 block truncate font-mono text-3xs text-muted-foreground">
-              {reasoning.id}
-            </span>
-            <Select
-              value={reasoningValue ?? null}
-              disabled={props.readOnly || !providerIsRoutable}
-              onValueChange={(value) => {
-                if (value === null) return;
-                props.onSave({
-                  enabled: enabled,
-                  modelSelection: withReasoningValue(selection, reasoning.id, value),
-                });
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={gt`${{ role: props.role }} reasoning`}>
-                <SelectValue>
-                  {(value: string | null) =>
-                    value === null
-                      ? gt`Default`
-                      : (reasoning.options.find((option) => option.id === value)?.label ?? value)
-                  }
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="start" alignItemWithTrigger={false}>
-                {reasoning.options.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </>
+          <Select
+            value={reasoningValue ?? null}
+            disabled={props.readOnly || !providerIsRoutable}
+            onValueChange={(value) => {
+              if (value === null) return;
+              props.onSave({
+                enabled: enabled,
+                modelSelection: withReasoningValue(selection, reasoning.id, value),
+              });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`${{ role: props.role }} reasoning`}>
+              <SelectValue>
+                {(value: string | null) =>
+                  value === null
+                    ? gt`Default`
+                    : (reasoning.options.find((option) => option.id === value)?.label ?? value)
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="start" alignItemWithTrigger={false}>
+              {reasoning.options.map((option) => (
+                <SelectItem key={option.id} value={option.id}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         )}
       </td>
     </tr>

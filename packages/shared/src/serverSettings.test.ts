@@ -604,6 +604,20 @@ describe("serverSettings helpers", () => {
     );
   });
 
+  it("round-trips the parallel child agents flag through a persisted settings decode", () => {
+    const encode = Schema.encodeSync(ServerSettings);
+    const enabled = decodeServerSettings(
+      encode(applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { parallelChildAgents: true })),
+    );
+    expect(enabled.parallelChildAgents).toBe(true);
+    expect(
+      decodeServerSettings(
+        encode(applyServerSettingsPatch(enabled, { parallelChildAgents: false })),
+      ).parallelChildAgents,
+    ).toBe(false);
+    expect(decodeServerSettings(encode(DEFAULT_SERVER_SETTINGS)).parallelChildAgents).toBe(false);
+  });
+
   it("keeps a project's providerInstances override when a patch entry omits the key", () => {
     const instanceId = ProviderInstanceId.make("codex_work");
     const projectId = ProjectId.make("project-a");

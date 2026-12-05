@@ -2630,6 +2630,7 @@ export function makeClaudeQueryOptions(input: {
   readonly deviceToolsAvailable?: boolean;
   /** Roles the parent delegates; configured implementation keeps Claude from editing here. */
   readonly delegatedRoles?: ReadonlyArray<AgentRole>;
+  readonly parallelChildAgents?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -2804,7 +2805,12 @@ export function makeClaudeQueryOptions(input: {
         }) +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
-            : (t3OrchestrationSystemPrompt(true, false, input.delegatedRoles) ?? "") +
+            : (t3OrchestrationSystemPrompt(
+                true,
+                false,
+                input.delegatedRoles,
+                input.parallelChildAgents,
+              ) ?? "") +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
@@ -14666,6 +14672,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(turnInput.runtimePolicy.delegatedRoles === undefined
               ? {}
               : { delegatedRoles: turnInput.runtimePolicy.delegatedRoles }),
+            ...(turnInput.runtimePolicy.parallelChildAgents === true
+              ? { parallelChildAgents: true }
+              : {}),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}

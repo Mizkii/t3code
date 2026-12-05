@@ -79,6 +79,8 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
    * keep it from editing or running commands, while child threads still receive an empty list.
    */
   delegatedRoles: Schema.optional(Schema.Array(AgentRole)),
+  /** The orchestrator may split work into independent worktree-isolated children. */
+  parallelChildAgents: Schema.optional(Schema.Boolean),
   workspace: Schema.optional(ProviderAdapterV2RuntimeWorkspace),
 });
 export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;

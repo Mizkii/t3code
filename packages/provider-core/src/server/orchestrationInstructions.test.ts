@@ -110,6 +110,13 @@ describe("T3 device instructions", () => {
 
     assert.notInclude(t3OrchestrationSystemPrompt(true, false), "## T3 Code orchestrator mode");
     assert.include(t3OrchestrationSystemPrompt(true, false), "Fix small review findings yourself");
+
+    const parallel = t3OrchestrationSystemPrompt(true, false, ["implementation", "review"], true);
+    assert.include(parallel, "Parallel work is enabled.");
+    assert.include(parallel, '`isolation: "worktree"`');
+    assert.include(parallel, "wait for its completion wake");
+    assert.include(parallel, "never merge or edit yourself");
+    assert.notInclude(orchestrated, "Parallel work is enabled.");
   });
 
   it("reach ACP agents again when device access changes mid-thread", () => {

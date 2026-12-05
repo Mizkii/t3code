@@ -229,6 +229,11 @@ const layerWithRouting = layerWithPolicy(undefined, layerWorkspaceFoldersTest, {
     review: { enabled: true, modelSelection },
     test: { enabled: false, modelSelection },
   },
+  parallelChildAgents: true,
+});
+
+const layerWithParallelWithoutRoles = layerWithPolicy(undefined, layerWorkspaceFoldersTest, {
+  parallelChildAgents: true,
 });
 
 it.layer(layerWithRouting)("RuntimePolicyV2 with child agents", (it) => {
@@ -241,6 +246,7 @@ it.layer(layerWithRouting)("RuntimePolicyV2 with child agents", (it) => {
         modelSelection,
       });
       assert.deepEqual(top.delegatedRoles, ["implementation", "review"]);
+      assert.isTrue(top.parallelChildAgents);
 
       const child = yield* policy.resolve({
         thread: {
@@ -254,9 +260,28 @@ it.layer(layerWithRouting)("RuntimePolicyV2 with child agents", (it) => {
         modelSelection,
       });
       assert.notProperty(child, "delegatedRoles");
+      assert.notProperty(child, "parallelChildAgents");
     }),
   );
 });
+
+it.layer(layerWithParallelWithoutRoles)(
+  "RuntimePolicyV2 with parallel enabled but no roles",
+  (it) => {
+    it.effect("leaves parallel work off until a child role is enabled", () =>
+      Effect.gen(function* () {
+        const policy = yield* RuntimePolicy.RuntimePolicyV2;
+        const resolved = yield* policy.resolve({
+          thread: makeThread({ now: yield* DateTime.now, worktreePath: null }),
+          modelSelection,
+        });
+
+        assert.notProperty(resolved, "delegatedRoles");
+        assert.notProperty(resolved, "parallelChildAgents");
+      }),
+    );
+  },
+);
 
 it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
   it.effect("reaches the task folder's worktrees, never the checkouts they were made from", () =>

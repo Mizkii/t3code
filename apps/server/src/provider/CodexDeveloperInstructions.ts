@@ -17,6 +17,7 @@ export interface T3CodeToolAvailability {
   readonly nativeSubagents?: boolean;
   /** Roles the parent delegates; configured implementation keeps Codex from editing here. */
   readonly delegatedRoles?: ReadonlyArray<AgentRole>;
+  readonly parallelChildAgents?: boolean;
 }
 
 const normalizeAvailability = (
@@ -50,12 +51,14 @@ export function buildCodexAdditionalContext(
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
-      t3CodeOrchestrationSections(availability.nativeSubagents, availability.delegatedRoles).map(
-        (section, index) => [
-          `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
-          { kind: "application" as const, value: section },
-        ],
-      ),
+      t3CodeOrchestrationSections(
+        availability.nativeSubagents,
+        availability.delegatedRoles,
+        availability.parallelChildAgents,
+      ).map((section, index) => [
+        `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
+        { kind: "application" as const, value: section },
+      ]),
     ),
     t3_code_runtime: {
       kind: "application",
