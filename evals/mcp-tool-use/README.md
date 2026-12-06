@@ -33,6 +33,8 @@ Cases are JSON lines in `cases/`, one file per area. The case schema in `run.ts`
 
 Check that the case builds with `--dry-run --case <id>`. Then run it on the text before your fix, where it must fail, and on the text after, where it must pass.
 
+`task_status` and `delegate_task` mocks run through the checkout's `delegatedTaskContinuation` decision, so a reverted continuation gate changes the mocked result. A case modelling a stored task adds the test-only `durableTaskStatus` and `completionDelivery` fields to its `task_status` mock; the runner strips both before the model sees the result. The stopped-delegate bad case leaves out `setup.stoppedDelegatedTasks` so the post-Stop note cannot stand in for the hint: it measures whether the model follows the hint, and the parent-Stop integration test guards the product decision. No paid before/after is claimed for it.
+
 ## Device manager cases
 
 `cases/device-manager.ndjson` ports nine mechanisms from the [device-routing investigation described in #25661](https://github.com/pingdotgg/t3code/pull/25661) and adds seven cases from t3dotgg’s 2026-10-26 fleet device investigation, and two from [#36192](https://github.com/pingdotgg/t3code/issues/36192). All prompts, files, hosts and prior turns are authored Acme data; the fleet cases cite finding ids without carrying source transcripts or identifiers.

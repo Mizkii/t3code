@@ -754,6 +754,90 @@ describe("OrchestratorMcpService", () => {
     }),
   );
 
+  it.effect(
+    "does not offer to continue a stored cancelled task whose child reads interrupted",
+    () =>
+      Effect.gen(function* () {
+        const parentThreadId = ThreadId.make("thread:mcp-cancelled-parent");
+        const childThreadId = ThreadId.make("thread:mcp-cancelled-child");
+        const taskId = NodeId.make("node:mcp-cancelled-task");
+        const childRunId = RunId.make("run:mcp-cancelled-child");
+        const parentProjection = () =>
+          ({
+            thread: { id: parentThreadId },
+            runs: [],
+            contextTransfers: [],
+            subagents: [
+              {
+                id: taskId,
+                threadId: parentThreadId,
+                origin: "app_owned",
+                childThreadId,
+                driver: "codex",
+                model: "gpt-5.6-terra",
+                // cancelIdleOrphans marks a task cancelled without a result, while its child run
+                // still reads interrupted until finalization catches up.
+                status: "cancelled",
+                result: null,
+                completionDelivery: { state: "disposed", observedByRunId: null },
+              },
+            ],
+          }) as unknown as OrchestrationV2ThreadProjection;
+        const childProjection = {
+          thread: { id: childThreadId, title: "Child task" },
+          runs: [{ id: childRunId, ordinal: 1, status: "interrupted" }],
+          contextTransfers: [],
+          messages: [],
+          subagents: [],
+          providerThreads: [],
+          providerTurns: [],
+          runtimeRequests: [],
+          nodes: [],
+          turnItems: [],
+        } as unknown as OrchestrationV2ThreadProjection;
+        const layerDependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: (threadId) =>
+              Effect.succeed(threadId === parentThreadId ? parentProjection() : childProjection),
+            getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+            delegatedTaskResultPending: () => Effect.succeed(false),
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          ServerSettings.layerTest(),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+          Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+            list: () => Effect.succeed([]),
+          }),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        const scope: McpInvocationScope = {
+          environmentId: EnvironmentId.make("environment:mcp-cancelled"),
+          requestNamespace: "provider-session:mcp-cancelled",
+          thread: {
+            threadId: parentThreadId,
+            providerSessionId: "provider-session:mcp-cancelled",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const cancelled = yield* service.taskStatus(scope, taskId);
+          assert.equal(cancelled.status, "interrupted");
+          assert.equal(cancelled.childThreadId, childThreadId);
+          assert.notProperty(cancelled, "next");
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+      }),
+  );
+
   it.effect.each(["thread.stop", "run.interrupt"] as const)(
     "a real parent %s keeps the stopped delegate continuable until task_cancel marks it",
     (stopType) =>

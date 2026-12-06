@@ -39,15 +39,18 @@ import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+import { delegatedTaskContinuation } from "../../apps/server/src/mcp/delegatedTaskContinuation.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
   EnvironmentId,
-  ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   PullRequestState,
   ThreadId,
+  type OrchestrationV2DelegatedCompletionTaskDelivery,
+  type OrchestrationV2Subagent,
+  type OrchestratorMcpDelegateTaskResult,
 } from "@t3tools/contracts";
 import { stoppedDelegatedTasksNote } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -1889,17 +1892,35 @@ export const withProductFields = (name: string, value: unknown, child: boolean):
     case "delegate_task":
     case "task_status": {
       const task = linked(value, "childThreadId") as Record<string, unknown>;
-      // A test-only marker, as task_cancel records, keeps a cancelled task closed.
-      const { cancelledRunId: _cancelledRunId, ...result } = task;
+      // Cases supply the stored record a real task_status read uses but its result omits: the
+      // durable status and delivery that decide whether an interrupted task can continue. Both
+      // are test-only, so neither reaches the model.
+      const { cancelledRunId, durableTaskStatus, completionDelivery, ...result } = task;
+      const next =
+        result.next === undefined
+          ? delegatedTaskContinuation({
+              // Cases are authored, so the status is one the result schema allows.
+              status: result.status as OrchestratorMcpDelegateTaskResult["status"],
+              childThreadId: typeof result.childThreadId === "string" ? result.childThreadId : null,
+              cancelledRunId: typeof cancelledRunId === "string" ? cancelledRunId : undefined,
+              // Cases without the durable field model a task that is still active.
+              taskStatus: (typeof durableTaskStatus === "string"
+                ? durableTaskStatus
+                : "running") as OrchestrationV2Subagent["status"],
+              completionDelivery:
+                isRecord(completionDelivery) && typeof completionDelivery.state === "string"
+                  ? {
+                      state:
+                        completionDelivery.state as OrchestrationV2DelegatedCompletionTaskDelivery["state"],
+                    }
+                  : undefined,
+            })
+          : undefined;
+      if (next !== undefined) return { ...result, next };
+      // readTask keeps its running hint for tasks that end the wait; the continuation helper only
+      // decides the interrupted case.
       if (result.status === "running" && result.next === undefined)
         return { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
-      // A Stop leaves an interrupted task bound to its child thread with no cancel marker.
-      const continuation =
-        result.next === undefined &&
-        typeof result.childThreadId === "string" &&
-        _cancelledRunId === undefined;
-      if (result.status === "interrupted" && continuation)
-        return { ...result, next: ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT };
       return result;
     }
     case "t3_thread_read":

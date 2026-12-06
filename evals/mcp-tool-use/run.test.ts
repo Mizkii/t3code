@@ -34,27 +34,63 @@ import {
 } from "./run.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+import { delegatedTaskContinuation } from "../../apps/server/src/mcp/delegatedTaskContinuation.ts";
 
-it("adds the interrupted-task continuation hint unless a cancel marker is set", () => {
+it("keeps a disposed parent-Stop task continuable and closes cancelled tasks", () => {
+  const continuation = (input: {
+    status?: "interrupted" | "running";
+    cancelledRunId?: string;
+    taskStatus?: "interrupted" | "running" | "cancelled";
+  }) =>
+    delegatedTaskContinuation({
+      status: input.status ?? "interrupted",
+      childThreadId: "44444444-4444-4444-8444-000000000001",
+      cancelledRunId: input.cancelledRunId,
+      taskStatus: input.taskStatus ?? "interrupted",
+      completionDelivery: { state: "disposed" },
+    });
+  // A parent Stop disposes delivery before the child settles; the stored record still owns the run.
+  assert.equal(continuation({}), ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT);
+  assert.isUndefined(continuation({ cancelledRunId: "run-child-1" }));
+  assert.isUndefined(continuation({ taskStatus: "cancelled" }));
+  // The running hint stays readTask's own branch, not this decision.
+  assert.isUndefined(continuation({ status: "running" }));
+});
+
+it("runs task_status mocks through the product continuation decision", () => {
   const result = (value: Record<string, unknown>) =>
     withProductFields("task_status", value, false) as Record<string, unknown>;
   const stopped = result({
     taskId: "task-1",
     childThreadId: "44444444-4444-4444-8444-000000000001",
     status: "interrupted",
+    durableTaskStatus: "interrupted",
+    completionDelivery: { state: "disposed" },
   });
   assert.equal(stopped.next, ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT);
-  const running = result({ taskId: "task-1", status: "running" });
-  assert.equal(running.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
-  // The marker is test-only; hidden task_cancel state must not reach the model.
+  // Test-only stored-record fields never reach the model.
+  assert.notProperty(stopped, "durableTaskStatus");
+  assert.notProperty(stopped, "completionDelivery");
   const cancelled = result({
     taskId: "task-1",
     childThreadId: "44444444-4444-4444-8444-000000000001",
     status: "interrupted",
-    cancelledRunId: "run-child-1",
+    durableTaskStatus: "cancelled",
+    completionDelivery: { state: "disposed" },
   });
   assert.notProperty(cancelled, "next");
-  assert.notProperty(cancelled, "cancelledRunId");
+  const marked = result({
+    taskId: "task-1",
+    childThreadId: "44444444-4444-4444-8444-000000000001",
+    status: "interrupted",
+    durableTaskStatus: "interrupted",
+    cancelledRunId: "run-child-1",
+  });
+  assert.notProperty(marked, "next");
+  assert.notProperty(marked, "cancelledRunId");
+  // readTask keeps the running hint for tasks that do not end the wait.
+  const running = result({ taskId: "task-1", status: "running" });
+  assert.equal(running.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
 });
 
 it("grades Codex shell and subagent calls with the shared rules", () => {

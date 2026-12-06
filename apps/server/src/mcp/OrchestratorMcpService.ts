@@ -7,7 +7,6 @@ import {
   MessageId,
   type ModelSelection,
   NodeId,
-  ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   TurnItemId,
   type OrchestrationV2Run,
@@ -120,6 +119,7 @@ import {
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
+import { delegatedTaskContinuation } from "./delegatedTaskContinuation.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -2209,14 +2209,21 @@ const make = Effect.gen(function* () {
     } satisfies OrchestratorMcpDelegateTaskResult;
     // Stop on the child thread or its parent leaves the task bound to that thread and writes no
     // cancel marker, so the interrupted run can resume there. Only task_cancel writes
-    // `cancelledRunId`; a stopped parent disposing delivery is not a cancellation.
-    const interruptedContinuation =
-      status === "interrupted" && task.childThreadId !== null && task.cancelledRunId === undefined;
-    const response: OrchestratorMcpDelegateTaskResult = interruptedContinuation
-      ? { ...result, next: ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT }
-      : endsTaskWait(result) || task.completionDelivery?.state === "disposed"
-        ? result
-        : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+    // `cancelledRunId`, and a cancelled task record stays closed even when its child reads
+    // interrupted; a stopped parent disposing delivery is not a cancellation.
+    const continuation = delegatedTaskContinuation({
+      status,
+      childThreadId: task.childThreadId,
+      cancelledRunId: task.cancelledRunId,
+      taskStatus: task.status,
+      completionDelivery: task.completionDelivery,
+    });
+    const response: OrchestratorMcpDelegateTaskResult =
+      continuation !== undefined
+        ? { ...result, next: continuation }
+        : endsTaskWait(result) || task.completionDelivery?.state === "disposed"
+          ? result
+          : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
     if (
       acknowledgeTerminal &&
       isTerminalTaskStatus(status) &&
