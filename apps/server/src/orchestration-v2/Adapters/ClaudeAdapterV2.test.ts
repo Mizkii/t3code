@@ -740,6 +740,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
     readonly agentFeedback?: "off" | "on-request" | "auto";
     readonly delegatedRoles?: ReadonlyArray<"implementation" | "review">;
     readonly parallelChildAgents?: boolean;
+    readonly disallowedTools?: ReadonlyArray<string>;
   }) =>
     ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: {
@@ -758,6 +759,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
       ...(input.parallelChildAgents === undefined
         ? {}
         : { parallelChildAgents: input.parallelChildAgents }),
+      ...(input.disallowedTools === undefined ? {} : { disallowedTools: input.disallowedTools }),
       environment: {},
     });
   const append = (input: Parameters<typeof options>[0]) =>
@@ -787,6 +789,17 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
       "Parallel work is enabled.",
     );
     assert.deepEqual(options(input).disallowedTools ?? [], []);
+  });
+
+  it("passes an explicit disallowedTools list through without appending the old generated list", () => {
+    const queryOptions = options({
+      mcp: true,
+      deviceToolsAvailable: false,
+      delegatedRoles: ["implementation", "review"],
+      parallelChildAgents: true,
+      disallowedTools: ["Task"],
+    });
+    assert.deepEqual(queryOptions.disallowedTools, ["Task"]);
   });
 
   it("gives native subagents the device block only in a session with device access", async () => {

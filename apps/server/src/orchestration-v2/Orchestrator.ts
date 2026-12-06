@@ -18563,7 +18563,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             candidate.id === input.taskId &&
             candidate.origin === "app_owned" &&
             candidate.childThreadId === command.threadId &&
-            isOrchestrationV2WorkActive(candidate.status),
+            (isOrchestrationV2WorkActive(candidate.status) || candidate.status === "interrupted"),
         );
         const child = yield* projectionStore
           .getThreadRecords(
@@ -18604,10 +18604,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             const activeRun = child.runs
               .filter(isLiveRun)
               .toSorted((a, b) => b.ordinal - a.ordinal)[0];
-            const cancelledRun = followUpRun ?? activeRun ?? progressAfterTurn(child).resultRun;
+            const progress = progressAfterTurn(child);
+            const interruptedRun =
+              progress.resultRun?.status === "interrupted" ? progress.resultRun : undefined;
+            const interruptedTask = activeRun === undefined && interruptedRun !== undefined;
+            const cancelledRun =
+              activeRun !== undefined
+                ? (followUpRun ?? activeRun)
+                : (interruptedRun ?? followUpRun ?? progress.resultRun);
             const now = yield* DateTime.now;
+            // An interrupted task has no active run left, so its cancel names the run the task
+            // ended from. That marker keeps later reads from offering it for continuation.
             const cancelledTask =
-              task !== undefined && unsettled && cancelledRun !== undefined
+              task !== undefined &&
+              cancelledRun !== undefined &&
+              (unsettled || interruptedTask || task.status === "interrupted")
                 ? { ...task, cancelledRunId: cancelledRun.id, updatedAt: now }
                 : undefined;
             // The marker, Stop receipt and interrupt outbox commit together under both locks.

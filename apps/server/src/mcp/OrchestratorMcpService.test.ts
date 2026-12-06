@@ -674,13 +674,12 @@ describe("OrchestratorMcpService", () => {
     }),
   );
 
-  it.effect("offers to continue an interrupted task in its own child thread", () =>
+  it.effect("offers to continue a child-Stop-interrupted task in its own child thread", () =>
     Effect.gen(function* () {
       const parentThreadId = ThreadId.make("thread:mcp-interrupted-parent");
       const childThreadId = ThreadId.make("thread:mcp-interrupted-child");
       const taskId = NodeId.make("node:mcp-interrupted-task");
       const childRunId = RunId.make("run:mcp-interrupted-child");
-      let cancelled = false;
       const parentProjection = () =>
         ({
           thread: { id: parentThreadId },
@@ -696,10 +695,7 @@ describe("OrchestratorMcpService", () => {
               model: "gpt-5.6-terra",
               status: "running",
               result: null,
-              completionDelivery: cancelled
-                ? { state: "disposed", observedByRunId: null }
-                : { state: "pending" },
-              ...(cancelled ? { cancelledRunId: childRunId } : {}),
+              completionDelivery: { state: "pending" },
             },
           ],
         }) as unknown as OrchestrationV2ThreadProjection;
@@ -754,14 +750,158 @@ describe("OrchestratorMcpService", () => {
         assert.equal(interrupted.status, "interrupted");
         assert.equal(interrupted.childThreadId, childThreadId);
         assert.equal(interrupted.next, ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT);
-
-        // task_cancel records cancelledRunId and disposes delivery, so it gets no resume hint.
-        cancelled = true;
-        const cancelledTask = yield* service.taskStatus(scope, taskId);
-        assert.equal(cancelledTask.status, "interrupted");
-        assert.notProperty(cancelledTask, "next");
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
+  );
+
+  it.effect.each(["thread.stop", "run.interrupt"] as const)(
+    "a real parent %s keeps the stopped delegate continuable until task_cancel marks it",
+    (stopType) =>
+      Effect.gen(function* () {
+        const driver = ProviderDriverKind.make("codex");
+        const instanceId = ProviderInstanceId.make("codex");
+        const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+          {
+            instanceId,
+            driver,
+            getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+            planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+            openSession: () => Effect.die("Stopped tasks never reach a provider."),
+          },
+        ]);
+        const layerDatabase = SqlitePersistence.layerMemory;
+        const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+          { name: `mcp-parent-stop-${stopType}` },
+          layerRegistry,
+          { databaseLayer: layerDatabase, runEffectWorker: false },
+        );
+        const layerSettings = ServerSettings.layerTest();
+        const layerThreads = ThreadManagementService.layer.pipe(
+          Layer.provideMerge(layerOrchestrator),
+          Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+          Layer.provideMerge(layerSettings),
+        );
+        const layerTest = layerOrchestratorService.pipe(
+          Layer.provideMerge(layerThreads),
+          Layer.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              NodeCrypto.layer,
+              layerRegistry,
+              layerSettings,
+              Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+              Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            ),
+          ),
+        );
+        const parentThreadId = ThreadId.make(`thread:mcp-parent-stop-${stopType}`);
+        const scope: McpInvocationScope = {
+          environmentId: EnvironmentId.make("environment:mcp-parent-stop"),
+          requestNamespace: `provider-session:mcp-parent-stop-${stopType}`,
+          thread: {
+            threadId: parentThreadId,
+            providerSessionId: `provider-session:mcp-parent-stop-${stopType}`,
+            providerInstanceId: instanceId,
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const threads = yield* ThreadManagementService.ThreadManagementService;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`parent-stop:create:${stopType}`),
+            threadId: parentThreadId,
+            projectId: ProjectId.make("project:mcp-parent-stop"),
+            title: "Parent with a stopped delegate",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`parent-stop:start:${stopType}`),
+            threadId: parentThreadId,
+            messageId: MessageId.make(`message:parent-stop:${stopType}`),
+            text: "Review the change.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.at(-1)!;
+          yield* orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId: CommandId.make(`parent-stop:delegate:${stopType}`),
+            parentThreadId,
+            parentRunId: parentRun.id,
+            parentNodeId: parentRun.rootNodeId!,
+            task: "Review the diff.",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            completionWake: "always",
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+          const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
+          const childThreadId = task.childThreadId!;
+
+          const stopCommandId = CommandId.make(`parent-stop:${stopType}`);
+          yield* orchestrator.dispatch(
+            stopType === "thread.stop"
+              ? { type: stopType, commandId: stopCommandId, threadId: parentThreadId }
+              : {
+                  type: stopType,
+                  commandId: stopCommandId,
+                  threadId: parentThreadId,
+                  runId: parentRun.id,
+                  holdQueue: true,
+                },
+          );
+          yield* threads.stopDelegatedTasks({
+            threadId: parentThreadId,
+            commandId: stopCommandId,
+          });
+
+          const stoppedParent = yield* orchestrator.getThreadProjection(parentThreadId);
+          assert.equal(stoppedParent.subagents[0]?.completionDelivery?.state, "disposed");
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]?.status,
+            "interrupted",
+          );
+
+          const interrupted = yield* service.taskStatus(scope, task.id);
+          assert.equal(interrupted.status, "interrupted");
+          assert.equal(interrupted.childThreadId, childThreadId);
+          assert.equal(interrupted.next, ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT);
+
+          // An explicit cancel on the already-interrupted task leaves a durable marker, so the
+          // resume hint stays gone on later reads even though delivery was disposed by the Stop.
+          const cancelled = yield* service.cancelTask(scope, {
+            taskId: task.id,
+            clientRequestId: `parent-stop:cancel:${stopType}`,
+          });
+          assert.equal(cancelled.status, "interrupted");
+          assert.isDefined(
+            (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]?.cancelledRunId,
+          );
+          assert.notProperty(yield* service.taskStatus(scope, task.id), "next");
+          assert.notProperty(yield* service.taskStatus(scope, task.id), "next");
+        }).pipe(Effect.provide(layerTest));
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect.each(["no runs", "a finished run"] as const)(

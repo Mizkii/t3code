@@ -7,6 +7,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient } from "effect/http";
 import { assert, expect, it } from "@effect/vitest";
+import {
+  ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT,
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+} from "@t3tools/contracts";
 
 import {
   answerToolCall,
@@ -26,9 +30,32 @@ import {
   summarize,
   t3SystemAppend,
   withDevices,
+  withProductFields,
 } from "./run.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+
+it("adds the interrupted-task continuation hint unless a cancel marker is set", () => {
+  const result = (value: Record<string, unknown>) =>
+    withProductFields("task_status", value, false) as Record<string, unknown>;
+  const stopped = result({
+    taskId: "task-1",
+    childThreadId: "44444444-4444-4444-8444-000000000001",
+    status: "interrupted",
+  });
+  assert.equal(stopped.next, ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT);
+  const running = result({ taskId: "task-1", status: "running" });
+  assert.equal(running.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
+  // The marker is test-only; hidden task_cancel state must not reach the model.
+  const cancelled = result({
+    taskId: "task-1",
+    childThreadId: "44444444-4444-4444-8444-000000000001",
+    status: "interrupted",
+    cancelledRunId: "run-child-1",
+  });
+  assert.notProperty(cancelled, "next");
+  assert.notProperty(cancelled, "cancelledRunId");
+});
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [

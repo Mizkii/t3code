@@ -15,7 +15,7 @@ export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
   readonly nativeSubagents?: boolean;
-  /** Roles the parent delegates; configured implementation keeps Codex from editing here. */
+  /** Roles the parent delegates; the orchestration guidance steers code changes to a delegate. */
   readonly delegatedRoles?: ReadonlyArray<AgentRole>;
   readonly parallelChildAgents?: boolean;
 }

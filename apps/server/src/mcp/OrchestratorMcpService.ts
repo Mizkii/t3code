@@ -2207,14 +2207,11 @@ const make = Effect.gen(function* () {
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
     } satisfies OrchestratorMcpDelegateTaskResult;
-    // task_cancel writes `cancelledRunId` and disposes delivery, so a task the user cancelled is
-    // never offered as continuable. A Stop on the child thread leaves its task bound with delivery
-    // intact, so the interrupted run can resume in that same child thread.
+    // Stop on the child thread or its parent leaves the task bound to that thread and writes no
+    // cancel marker, so the interrupted run can resume there. Only task_cancel writes
+    // `cancelledRunId`; a stopped parent disposing delivery is not a cancellation.
     const interruptedContinuation =
-      status === "interrupted" &&
-      task.childThreadId !== null &&
-      task.completionDelivery?.state !== "disposed" &&
-      task.cancelledRunId === undefined;
+      status === "interrupted" && task.childThreadId !== null && task.cancelledRunId === undefined;
     const response: OrchestratorMcpDelegateTaskResult = interruptedContinuation
       ? { ...result, next: ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT }
       : endsTaskWait(result) || task.completionDelivery?.state === "disposed"

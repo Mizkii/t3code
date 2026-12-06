@@ -44,10 +44,12 @@ import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSc
 import * as Contracts from "@t3tools/contracts";
 import {
   EnvironmentId,
+  ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   PullRequestState,
   ThreadId,
 } from "@t3tools/contracts";
+import { stoppedDelegatedTasksNote } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -365,6 +367,16 @@ export const McpToolUseCase = Schema.Struct({
           role: Schema.Literals(["user", "assistant"]),
           text: Schema.optional(Schema.String),
           toolCalls: Schema.optional(Schema.Array(PriorToolCall)),
+        }),
+      ),
+    ),
+    /** Fake tasks a Stop left behind; the checkout's restart note describes them in context. */
+    stoppedDelegatedTasks: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          title: Schema.optional(Schema.String),
+          prompt: Schema.String,
         }),
       ),
     ),
@@ -1220,10 +1232,21 @@ export const buildMessages = (sample: Sample) => {
           digest: sideChat.digest,
         });
   const native = role === "native-subagent";
+  const stoppedNote =
+    testCase.setup.stoppedDelegatedTasks === undefined
+      ? undefined
+      : stoppedDelegatedTasksNote(
+          testCase.setup.stoppedDelegatedTasks.map((task) => ({
+            id: task.id,
+            title: task.title ?? null,
+            prompt: task.prompt,
+          })) as unknown as Parameters<typeof stoppedDelegatedTasksNote>[0],
+        );
   const notes = [
     native
       ? "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user."
       : undefined,
+    stoppedNote,
     context,
   ];
   const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
@@ -1839,7 +1862,7 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | undefined;
 
 /** Fields T3 adds to real thread and task results, applied to mocks and defaults alike. */
-const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
+export const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
   if (!isRecord(value)) return value;
   // The guide is the checkout's text, so a case's mock cannot go stale.
   if (name === "t3_theme_read") return { ...value, guide: THEME_GUIDE };
@@ -1866,8 +1889,18 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
     case "delegate_task":
     case "task_status": {
       const task = linked(value, "childThreadId") as Record<string, unknown>;
-      const running = task.status === "running" && task.next === undefined;
-      return running ? { ...task, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : task;
+      // A test-only marker, as task_cancel records, keeps a cancelled task closed.
+      const { cancelledRunId: _cancelledRunId, ...result } = task;
+      if (result.status === "running" && result.next === undefined)
+        return { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+      // A Stop leaves an interrupted task bound to its child thread with no cancel marker.
+      const continuation =
+        result.next === undefined &&
+        typeof result.childThreadId === "string" &&
+        _cancelledRunId === undefined;
+      if (result.status === "interrupted" && continuation)
+        return { ...result, next: ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT };
+      return result;
     }
     case "t3_thread_read":
       return { ...value, thread: linked(value.thread) };

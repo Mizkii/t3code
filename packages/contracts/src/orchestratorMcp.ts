@@ -208,7 +208,7 @@ export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTas
 export const ORCHESTRATOR_MCP_RUNNING_TASK_NEXT =
   "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.";
 export const ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT =
-  "This task was interrupted. Continue it in its existing child thread with `t3_thread_send` to `childThreadId`; the child keeps its session and history. Do not start a replacement `delegate_task` unless the user asks for a fresh attempt. Cancel it with `task_cancel` if it is no longer needed.";
+  "This task was interrupted. Continue it in its existing child thread with `t3_thread_send` to `childThreadId`; the child keeps its thread and history. Do not start a replacement `delegate_task` unless the user asks for a fresh attempt. Cancel it with `task_cancel` if it is no longer needed.";
 // A string, not a literal: linked environments on other versions send their own wording.
 const OrchestratorMcpRunningTaskNext = Schema.String;
 
