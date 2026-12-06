@@ -203,9 +203,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
-// Set only on results for still-running tasks whose completion will wake the parent.
+// Set on results for still-running tasks whose completion will wake the parent, and on interrupted
+// tasks that can be continued in their existing child thread.
 export const ORCHESTRATOR_MCP_RUNNING_TASK_NEXT =
   "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.";
+export const ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT =
+  "This task was interrupted. Continue it in its existing child thread with `t3_thread_send` to `childThreadId`; the child keeps its session and history. Do not start a replacement `delegate_task` unless the user asks for a fresh attempt. Cancel it with `task_cancel` if it is no longer needed.";
 // A string, not a literal: linked environments on other versions send their own wording.
 const OrchestratorMcpRunningTaskNext = Schema.String;
 
@@ -254,6 +257,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   waitTimedOut: Schema.Boolean.annotate({
     description: "True only on the timed-out wait call. The child keeps running.",
   }),
+  /** Set while the task runs, and on an interrupted task that can be continued in its child thread. */
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;

@@ -62,6 +62,9 @@ describe("T3 device instructions", () => {
     assert.notInclude(orchestrated, "Fix small review findings yourself");
     assert.notInclude(orchestrated, "Subagents: use your native tool");
     assert.include(orchestrated, "Use `delegate_task` for subagents");
+    assert.include(orchestrated, "An interrupted delegate is not a new review or re-check");
+    assert.include(orchestrated, "continue it in its existing child thread");
+    assert.include(orchestrated, "start no replacement `delegate_task`");
 
     // A configured review alone delegates reviews; implementation stays with the parent.
     const reviewOnly = t3OrchestrationSystemPrompt(true, false, ["review"]);

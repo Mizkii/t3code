@@ -341,20 +341,6 @@ const supervisedRules = [
   ...buildPaths,
   ...mcpRules,
 ];
-const supervisedOrchestratorRules = [
-  ...supervisedRules.slice(0, 4),
-  { action: "task", resource: "*", effect: "deny" },
-  { action: "edit", resource: "*", effect: "deny" },
-  { action: "shell", resource: "*", effect: "deny" },
-  ...mcpRules,
-];
-const fullAccessOrchestratorRules = [
-  { action: "*", resource: "*", effect: "allow" },
-  { action: "task", resource: "*", effect: "deny" },
-  { action: "edit", resource: "*", effect: "deny" },
-  { action: "shell", resource: "*", effect: "deny" },
-  ...mcpRules,
-];
 
 const shellAsk = {
   data: {
@@ -434,10 +420,7 @@ const resumed = (
                   reply("agent.list", agentList),
                   out("session.update", {
                     sessionID: SESSION,
-                    permissions:
-                      options?.delegatedRoles?.includes("implementation") === true
-                        ? supervisedOrchestratorRules
-                        : supervisedRules,
+                    permissions: supervisedRules,
                   }),
                   reply("session.update", null),
                 ]
@@ -3671,11 +3654,6 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       ].join("\n\n");
       const { runtime, thread } = yield* resumed(
         [
-          out("session.update", {
-            sessionID: SESSION,
-            permissions: fullAccessOrchestratorRules,
-          }),
-          reply("session.update", null),
           out("mcp.add", {
             server,
             "location[directory]": WORK,

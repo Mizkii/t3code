@@ -9,6 +9,7 @@ import {
   isLiveSubagentShell,
   MessageId,
   NodeId,
+  ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
   type Project,
@@ -669,6 +670,96 @@ describe("OrchestratorMcpService", () => {
         const waited = yield* service.waitForThread(scope, { threadId: childThreadId });
         assert.equal(waited.status, "completed");
         assert.notProperty(waited, "next");
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  it.effect("offers to continue an interrupted task in its own child thread", () =>
+    Effect.gen(function* () {
+      const parentThreadId = ThreadId.make("thread:mcp-interrupted-parent");
+      const childThreadId = ThreadId.make("thread:mcp-interrupted-child");
+      const taskId = NodeId.make("node:mcp-interrupted-task");
+      const childRunId = RunId.make("run:mcp-interrupted-child");
+      let cancelled = false;
+      const parentProjection = () =>
+        ({
+          thread: { id: parentThreadId },
+          runs: [],
+          contextTransfers: [],
+          subagents: [
+            {
+              id: taskId,
+              threadId: parentThreadId,
+              origin: "app_owned",
+              childThreadId,
+              driver: "codex",
+              model: "gpt-5.6-terra",
+              status: "running",
+              result: null,
+              completionDelivery: cancelled
+                ? { state: "disposed", observedByRunId: null }
+                : { state: "pending" },
+              ...(cancelled ? { cancelledRunId: childRunId } : {}),
+            },
+          ],
+        }) as unknown as OrchestrationV2ThreadProjection;
+      const childProjection = {
+        thread: { id: childThreadId, title: "Child task" },
+        runs: [{ id: childRunId, ordinal: 1, status: "interrupted" }],
+        contextTransfers: [],
+        messages: [],
+        subagents: [],
+        providerThreads: [],
+        providerTurns: [],
+        runtimeRequests: [],
+        nodes: [],
+        turnItems: [],
+      } as unknown as OrchestrationV2ThreadProjection;
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: (threadId) =>
+            Effect.succeed(threadId === parentThreadId ? parentProjection() : childProjection),
+          getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+          delegatedTaskResultPending: () => Effect.succeed(false),
+          dispatch: () => Effect.succeed({} as never),
+        }),
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+          list: () => Effect.succeed([]),
+        }),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:mcp-interrupted"),
+        requestNamespace: "provider-session:mcp-interrupted",
+        thread: {
+          threadId: parentThreadId,
+          providerSessionId: "provider-session:mcp-interrupted",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const interrupted = yield* service.taskStatus(scope, taskId);
+        assert.equal(interrupted.status, "interrupted");
+        assert.equal(interrupted.childThreadId, childThreadId);
+        assert.equal(interrupted.next, ORCHESTRATOR_MCP_INTERRUPTED_TASK_NEXT);
+
+        // task_cancel records cancelledRunId and disposes delivery, so it gets no resume hint.
+        cancelled = true;
+        const cancelledTask = yield* service.taskStatus(scope, taskId);
+        assert.equal(cancelledTask.status, "interrupted");
+        assert.notProperty(cancelledTask, "next");
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
   );

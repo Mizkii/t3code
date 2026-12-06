@@ -13,13 +13,13 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 ## Route work by role
 
-Open **Configure child agents** in the thread details panel to give each `delegate_task` role its own provider, model, and reasoning level. The roles are implementation, research, review, design, test, and general. These choices are saved per thread; new threads and threads you have not changed use the environment defaults from Settings. An enabled role's choice wins even when the agent proposes a different target; a role with no choice inherits the thread's model. When implementation is enabled, the parent thread runs as an orchestrator: it delegates code changes and cannot edit files or run shell commands itself. Changes apply to the next delegation, including from a thread that is already running.
+Open **Configure child agents** in the thread details panel to give each `delegate_task` role its own provider, model, and reasoning level. The roles are implementation, research, review, design, test, and general. These choices are saved per thread; new threads and threads you have not changed use the environment defaults from Settings. An enabled role's choice wins even when the agent proposes a different target; a role with no choice inherits the thread's model. When implementation is enabled, the parent thread runs as an orchestrator: it is steered to delegate code changes but keeps its own file and shell tools. Changes apply to the next delegation, including from a thread that is already running.
 
 ## Follow and manage subagents
 
 - **Inspect**: Click a subagent card in the conversation or open **Agents** in the thread to view its timeline.
 - **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
-- **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
+- **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. After a Stop, resuming can continue an interrupted subagent in its existing child thread with its history, instead of starting a new one. Wait for or cancel active delegated tasks before archiving the parent thread.
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
 - **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
 - **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).

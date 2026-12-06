@@ -2702,7 +2702,7 @@ export function makeClaudeQueryOptions(input: {
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
-  /** Roles the parent delegates; configured implementation keeps Claude from editing here. */
+  /** Roles the parent delegates; configures the orchestrator guidance to delegate code changes. */
   readonly delegatedRoles?: ReadonlyArray<AgentRole>;
   readonly parallelChildAgents?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
@@ -2829,17 +2829,7 @@ export function makeClaudeQueryOptions(input: {
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
-    ...(input.disallowedTools === undefined &&
-    input.delegatedRoles?.includes("implementation") !== true
-      ? {}
-      : {
-          disallowedTools: [
-            ...(input.disallowedTools ?? []),
-            ...(input.delegatedRoles?.includes("implementation") === true
-              ? ["Task", "Edit", "Write", "NotebookEdit", "Bash"]
-              : []),
-          ],
-        }),
+    ...(input.disallowedTools === undefined ? {} : { disallowedTools: [...input.disallowedTools] }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
     ...(input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }

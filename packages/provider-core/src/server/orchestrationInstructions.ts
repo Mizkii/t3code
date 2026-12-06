@@ -40,7 +40,7 @@ Ordinary coding tasks need no T3 tools.
       delegatedRoles.includes("implementation")
         ? "Delegate fixes to the `implementation` role; do not fix findings yourself."
         : "Fix small review findings yourself; start no delegate for them."
-    } When told to proceed without a delegate, or to run fewer, \`task_cancel\` the extras. Start no replacement.
+    } An interrupted delegate is not a new review or re-check: continue it in its existing child thread with \`t3_thread_send\` to its \`childThreadId\`, and start no replacement \`delegate_task\` unless the user asks for a fresh attempt. When told to proceed without a delegate, or to run fewer, \`task_cancel\` the extras. Start no replacement.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with \`task_cancel\`, never \`t3_thread_interrupt\` on a \`childThreadId\`.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to.`,
     `- \`t3_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.

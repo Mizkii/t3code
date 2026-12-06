@@ -786,13 +786,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
       append({ ...input, parallelChildAgents: false }),
       "Parallel work is enabled.",
     );
-    assert.includeMembers(options(input).disallowedTools ?? [], [
-      "Task",
-      "Edit",
-      "Write",
-      "NotebookEdit",
-      "Bash",
-    ]);
+    assert.deepEqual(options(input).disallowedTools ?? [], []);
   });
 
   it("gives native subagents the device block only in a session with device access", async () => {
